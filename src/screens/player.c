@@ -840,15 +840,22 @@ static void try_resume(void) {
   const cJSON *st = js_obj(l, "state");
   if (!st)
     return;
-  if (!strcmp(js_str(st, "video_id", ""), P.vid) && js_num(st, "timeOffset", 0) > 5000) {
-    double sec = js_num(st, "timeOffset", 0) / 1000, d = js_num(st, "duration", 0) / 1000;
+  double off = js_num(st, "timeOffset", 0);
+  int idok = !episodic() || !strcmp(js_str(st, "video_id", ""), P.vid);
+  if (idok && off > 5000) {
+    double sec = off / 1000, d = js_num(st, "duration", 0) / 1000;
     if (!d || sec < d - 30) {
       video_seek(sec);
       char ft[32];
       fmt_time(sec, ft, sizeof ft);
-      snprintf(resumeMsg, sizeof resumeMsg, "%s%s", T("Resuming from "), ft);
-    }
-  } /* said as the picture comes up, not while it loads behind the art */
+      snprintf(resumeMsg, sizeof resumeMsg, "%s%s", T("Resuming from "), ft); /* said as the picture comes up, not while it loads behind the art */
+    } else
+      fprintf(stderr, "[player] resume skipped (near end): vid=%s saved_video_id=%s timeOffset=%.0f duration=%.0f\n", P.vid,
+              js_str(st, "video_id", ""), off, js_num(st, "duration", 0));
+  } else if (off > 0)
+    fprintf(stderr, "[player] resume skipped (%s): vid=%s saved_video_id=%s timeOffset=%.0f duration=%.0f\n",
+            idok ? "offset too small" : "video_id mismatch", P.vid, js_str(st, "video_id", ""), off,
+            js_num(st, "duration", 0));
 }
 
 /* ---- subtitles ---- */
