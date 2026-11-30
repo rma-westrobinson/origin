@@ -1,10 +1,10 @@
 {
-  "version": "3.1.1",
+  "version": "3.1.2",
   "items": [
     {
       "icon": "g_spark",
-      "title": "Resume fix",
-      "text": "Tapping a title in Continue Watching now resumes it from where you left off instead of starting from the beginning."
+      "title": "Fewer stuck streams",
+      "text": "A stream that fails because the TV cannot play its sound now moves to the next stream by itself. A failed subtitle is retried once the subtitle lists finish loading."
     }
   ]
 }

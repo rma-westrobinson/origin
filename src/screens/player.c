@@ -405,6 +405,7 @@ static struct {
   double volUntil;
   Mo volA;
   int extTry, embKnown, embWaitOver;
+  char subFbPending[64]; /* a subtitle fallback asked for while the lists were loading: its reason, run once they settle */
   double extRetryAt, embWaitAt;
   /* the stream as its addon gave it (headers, group, file facts); the subtitles addons installed for this video, the
      language chosen in their tab */
@@ -968,6 +969,15 @@ static void subs_bad_clear(void) {
   subAdv = 0;
 }
 static void sub_fallback(const char *why);
+/* the lists have a new answer: a fallback that was waiting for them runs now, once, when none is still loading */
+static void sub_fallback_pending(void) {
+  if (!P.subFbPending[0] || P.extLoading || P.adxLoading || (!P.embKnown && !P.embWaitOver))
+    return;
+  char why[sizeof P.subFbPending];
+  snprintf(why, sizeof why, "%s", P.subFbPending);
+  P.subFbPending[0] = 0; /* cleared first: one re-invocation per pending fallback */
+  sub_fallback(why);
+}
 static void sub_reset(void) {
   unsigned t = SL.tok + 1;
   memset(&SL, 0, sizeof SL);
@@ -1329,6 +1339,7 @@ static void on_subs(SubEntry *subs, int n, int ok, void *ud) {
   P.extLoading = 0;
   auto_sub();
   refresh_tray(4);
+  sub_fallback_pending();
 }
 /* the addons' lists (the stream's own, every subtitles addon's): each answer replaces the list with all that came so
    far; nothing from anyone: asked again 15, 30 and 45 s later */
@@ -1350,6 +1361,7 @@ static void on_adx(SubEntry *subs, int n, int final, int ok, int preferredPendin
   P.adxLoading = !final;
   auto_sub();
   refresh_tray(4);
+  sub_fallback_pending();
 }
 static int hashable(const char *u) {
   return !strncmp(u, "http", 4) && !strstr(u, ".m3u8");
@@ -2124,6 +2136,7 @@ static void dts_conv_tick(void) {
       P.dts.dvAt = 0;
   }
 }
+static void fail_auto(const char *t);
 static void dts_conv_failed(
     const char *why) { /* the converted stream didn't play: today's reason, and HEVC from HLS is not tried again here */
   fprintf(stderr, "[dts] the converted stream didn't play (%s)\n", why);
@@ -2155,7 +2168,7 @@ static void dts_conv_failed(
   hls_conv_stop();
   P.dts.conv = 0;
   P.dts.gaveUp = 1;
-  fail(T("This TV can’t play this video’s sound (DTS or TrueHD)"));
+  fail_auto(T("This TV can’t play this video’s sound (DTS or TrueHD)"));
 }
 /* Once a second while playing: the track the TV plays is checked against what this TV decodes. DTS still unknown here
    is left to the TV (3 s of play without an error 200 teaches "yes", the error "no"); a track that can't play gives way
@@ -5875,8 +5888,11 @@ static void sub_fallback(const char *why) {
       }
   }
   /* the lists may still be loading: wait, and do not leave the stream for a subtitle that may yet arrive */
-  if (P.extLoading || P.adxLoading || (!P.embKnown && !P.embWaitOver))
+  if (P.extLoading || P.adxLoading || (!P.embKnown && !P.embWaitOver)) {
+    snprintf(P.subFbPending, sizeof P.subFbPending, "%s", why); /* retried when the lists settle */
     return;
+  }
+  P.subFbPending[0] = 0;
   /* (P.canNext is only set by fail(): computed here from the playing stream) */
   if (P.st.url[0] && strcmp(P.type, "other") && !P.isTrailer && subAdv < 2 && autoN < AUTO_NEXT_MAX) {
     best_skip(P.st.url); /* this stream is not chosen again */
@@ -5885,7 +5901,9 @@ static void sub_fallback(const char *why) {
     fprintf(stderr, "[subs] fallback (%s): no other subtitle, trying the next stream (%d/2)\n", why, subAdv);
     toast(T("No working subtitles: trying the next stream"), 3000, NULL);
     try_next();
+    return;
   }
+  fprintf(stderr, "[subs] fallback (%s): no other subtitle and no next stream tried\n", why);
 }
 void player_choose_best(const char *type, const char *id, const char *vid) {
   autoN = 0; /* a new pick by the user: a fresh run of automatic tries */
