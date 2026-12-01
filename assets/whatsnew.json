@@ -1,10 +1,10 @@
 {
-  "version": "3.1.5",
+  "version": "3.1.6",
   "items": [
     {
-      "icon": "nav_saver",
-      "title": "Screensaver chip is now an icon",
-      "text": "The Screensaver button on the TV top bar is now a mountains icon. It still opens the Aerial Views preview."
+      "icon": "p_next",
+      "title": "Failed streams on mobile now offer tap buttons",
+      "text": "When a stream fails on the phone, tap Try the next stream or Close instead of the old dead-end prompt."
     }
   ]
 }

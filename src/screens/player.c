@@ -712,8 +712,11 @@ static void fail(const char *t) {
   if (P.canNext)
     best_skip(P.st.url); /* OK picks the best of the others */
   char s[400];
-  snprintf(s, sizeof s, "%s  ·  %s", t,
-           P.canNext ? T("OK: try the next stream  ·  Back: close") : T("Press Back to close"));
+  if (form_touch())
+    snprintf(s, sizeof s, "%s", t); /* the buttons under it carry the actions */
+  else
+    snprintf(s, sizeof s, "%s  ·  %s", t,
+             P.canNext ? T("OK: try the next stream  ·  Back: close") : T("Press Back to close"));
   set_status(s);
 }
 /* why a stream did not play, in words: what its server answered, the P2P stream's peers, then the TV's own codes
@@ -7153,6 +7156,8 @@ static struct {
   float prX[2], prY[2], prW[2], prH[2];
   int src;
   float srcX, srcTop;
+  int failN, failAct[2]; /* the failed-stream buttons (touch form): 0 = try the next stream, 1 = close */
+  float failX[2], failY[2], failW[2], failH[2];
 } PG;
 /* the paused vignette and the art's shade, baked once into small alpha pictures the GPU stretches, as the page draws
    them into tiny canvases: one quad each, no rings or bands */
@@ -7223,6 +7228,7 @@ static const char *trailer_name(void) {
   return P.trName[0] ? P.trName : T("Trailer");
 }
 static void draw_art(void) {
+  PG.failN = 0;
   float a = P.artA.v;
   if (a <= 0.001f)
     return;
@@ -7267,7 +7273,10 @@ static void draw_art(void) {
     }
     int tag = P.isTrailer || !strcmp(P.type, "other"), ln = !ss && !P.failed;
     float L24 = text_line_height(24), L25 = text_line_height(25);
-    float tot = lh + (tag && !ss ? 28 + L24 : 0) + (ln ? 49 : 0) + (ss ? 0 : 20 + fmaxf(34, L25)),
+    int fb = form_touch() && P.failed && !P.mini && !ss; /* the failed-stream buttons */
+    float fbH = 48 * tdp();
+    float tot = lh + (tag && !ss ? 28 + L24 : 0) + (ln ? 49 : 0) + (ss ? 0 : 20 + fmaxf(34, L25)) +
+                (fb ? 28 + fbH : 0),
           y = SB_H / 2 - tot / 2;
     float o = 1;
     if (!P.live && !ss) {
@@ -7322,6 +7331,43 @@ static void draw_art(void) {
       y += 20;
       xline_draw(&stX[0], loading_line(status), SB_W / 2, y, 25, P.failed ? RGB(0xff, 0xb9, 0xb9) : WHITE_A(168),
                  SB_W - 200, ALIGN_CENTER);
+      if (fb) {
+        float d = tdp(), by = y + L25 + 28;
+        int px = (int)(15 * d + 0.5f);
+        const char *lb[2];
+        int act[2], n = 0;
+        if (P.canNext) {
+          lb[n] = T("Try the next stream");
+          act[n++] = 0;
+        }
+        lb[n] = T("Close");
+        act[n++] = 1;
+        float w[2], gap = 16 * d, row = (n - 1) * gap;
+        for (int i = 0; i < n; i++) {
+          w[i] = text_width(lb[i], px, 600, 0) + 2 * 28 * d;
+          row += w[i];
+        }
+        float bx = SB_W / 2 - row / 2;
+        if (P.locked)
+          gfx_opacity_push(0.45f);
+        for (int i = 0; i < n; i++) {
+          if (act[i] == 0)
+            lglass_accent(bx, by, w[i], fbH, fbH / 2, 1);
+          else
+            lglass_shell(bx, by, w[i], fbH, fbH / 2, RGBA(18, 16, 28, 200), 1);
+          text_draw(lb[i], bx + w[i] / 2, by + (fbH - text_line_height(px)) / 2, px, 600,
+                    act[i] == 0 ? ACC_FG : WHITE_A(255), 0, 0, ALIGN_CENTER);
+          PG.failX[i] = bx;
+          PG.failY[i] = by;
+          PG.failW[i] = w[i];
+          PG.failH[i] = fbH;
+          PG.failAct[i] = act[i];
+          bx += w[i] + gap;
+        }
+        PG.failN = n;
+        if (P.locked)
+          gfx_opacity_pop();
+      }
     }
     if (bk < 1)
       gfx_opacity_pop();
@@ -10036,7 +10082,45 @@ static void ph_gest_draw(void) {
   }
 }
 void player_touch(int type, float x, float y) {
-  if (!P.open || P.closing || !P.live)
+  if (!P.open || P.closing)
+    return;
+  if (P.failed && form_touch() && !P.mini) { /* the failed stream: two buttons over the art, as OK and Back are on TV */
+    float fd = tdp();
+    app_touch();
+    P.lastAct = now_();
+    if (P.ssOn) {
+      ss_exit();
+      return;
+    }
+    if (P.locked) {
+      P.locked = 0;
+      P.chipUntil = 0;
+      return;
+    }
+    if (type == 0) {
+      TP.down = 1;
+      TP.moved = 0;
+      TP.x0 = x;
+      TP.y0 = y;
+    } else if (type == 1) {
+      if (TP.down && hypotf(x - TP.x0, y - TP.y0) > 10 * fd)
+        TP.moved = 1;
+    } else if (TP.down) {
+      int hit = -1;
+      if (!TP.moved)
+        for (int i = 0; i < PG.failN; i++)
+          if (in_box(TP.x0, TP.y0, PG.failX[i], PG.failY[i], PG.failW[i], PG.failH[i]) &&
+              in_box(x, y, PG.failX[i], PG.failY[i], PG.failW[i], PG.failH[i]))
+            hit = PG.failAct[i];
+      TP.down = 0;
+      if (hit == 0)
+        try_next();
+      else if (hit == 1)
+        close_player(0, 0);
+    }
+    return;
+  }
+  if (!P.live)
     return;
   float d = tdp();
   if (tlog() && type != 1)
