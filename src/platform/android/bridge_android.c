@@ -75,7 +75,7 @@ int plat_install_poll(char *msg, int cap) {
 static jclass act;
 static jmethodID mVAv, mVGo, mVPl;
 static jmethodID mPipA, mPipQ;
-static jmethodID mOri, mImm, mHap, mSafe, mOpen, mBrG, mBrS, mVoG, mVoS, mGest;
+static jmethodID mOri, mImm, mHap, mSafe, mOpen, mSav, mBrG, mBrS, mVoG, mVoS, mGest;
 static int call_ret_int(jmethodID m, int arg, int hasArg, int fail); /* forward: defined below, used by plat_pip_active */
 static SDL_atomic_t touchCancelEv; /* the event type, registered once on the app thread (0 not yet, -1 none to be had);
                                       SDL_PushEvent is thread-safe */
@@ -96,6 +96,7 @@ static int act_ready(JNIEnv *e) {
   mHap = (*e)->GetStaticMethodID(e, act, "uiHaptic", "()V");
   mSafe = (*e)->GetStaticMethodID(e, act, "uiSafeArea", "()Ljava/lang/String;");
   mOpen = (*e)->GetStaticMethodID(e, act, "uiOpenUrl", "(Ljava/lang/String;)Z");
+  mSav = (*e)->GetStaticMethodID(e, act, "uiStartScreensaver", "()Z");
   mBrG = (*e)->GetStaticMethodID(e, act, "uiBrightnessGet", "()I");
   mBrS = (*e)->GetStaticMethodID(e, act, "uiBrightnessSet", "(I)V");
   mVoG = (*e)->GetStaticMethodID(e, act, "uiVolumeGet", "()I");
@@ -226,6 +227,17 @@ int plat_open_url(const char *url) {
     ok = 0;
   }
   (*e)->DeleteLocalRef(e, a);
+  return ok != 0;
+}
+int plat_screensaver_start(void) {
+  JNIEnv *e = env();
+  if (!act_ready(e) || !mSav)
+    return 0;
+  jboolean ok = (*e)->CallStaticBooleanMethod(e, act, mSav);
+  if ((*e)->ExceptionCheck(e)) {
+    (*e)->ExceptionClear(e);
+    ok = 0;
+  }
   return ok != 0;
 }
 static int call_ret_int(jmethodID m, int arg, int hasArg, int fail) {

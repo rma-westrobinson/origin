@@ -378,6 +378,12 @@ public class MainActivity extends SDLActivity {
         try { Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); a.startActivity(i); return true; }
         catch (Exception e) { Log.w(TAG, "open " + url, e); return false; }
     }
+    /* The system screensaver on demand: SystemUI's Somnambulator starts whatever is set as the screensaver (Aerial Views). */
+    public static boolean uiStartScreensaver() {
+        final MainActivity a = self; if (a == null) return false;
+        try { Intent i = new Intent(); i.setClassName("com.android.systemui", "com.android.systemui.Somnambulator"); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); a.startActivity(i); return true; }
+        catch (Exception e) { Log.w(TAG, "screensaver", e); return false; }
+    }
     /* SDL's onDestroy waits for the C main() to return (its store is saved by then) but leaves the process alive, and
        the next launch would run main() again over the last run's C globals ("quitting" still set: the app closed on its
        first frame, issue #1). So the process ends here, and every launch starts a fresh one. */

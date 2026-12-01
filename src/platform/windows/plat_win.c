@@ -594,6 +594,7 @@ unsigned plat_touch_cancel_event(void) {
 int plat_voice_available(void) { return 0; }
 int plat_voice_start(void) { return 0; }
 int plat_voice_poll(char *out, int cap) { (void)out; (void)cap; return 0; }
+int plat_screensaver_start(void) { return 0; }
 int plat_open_url(const char *url) {
   (void)url;
   return 0;

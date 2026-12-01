@@ -1,10 +1,10 @@
 {
-  "version": "3.1.2",
+  "version": "3.1.3",
   "items": [
     {
       "icon": "g_spark",
-      "title": "Fewer stuck streams",
-      "text": "A stream that fails because the TV cannot play its sound now moves to the next stream by itself. A failed subtitle is retried once the subtitle lists finish loading."
+      "title": "Screensaver on demand",
+      "text": "A new Screensaver button on the TV top bar, next to My List, starts your system screensaver and pauses the film first."
     }
   ]
 }

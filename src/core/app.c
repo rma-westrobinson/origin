@@ -761,6 +761,7 @@ static const char *chipLabel(int i) {
          : i == NAV_MOVIES    ? T("Movies")
          : i == NAV_ANIME     ? T("Anime")
          : i == NAV_CATALOGUE ? T("Catalogue")
+         : i == NAV_SAVER     ? T("Screensaver")
                               : T("My List");
 }
 static int catVis = 1, aniVis; /* the Catalogue / Anime words are on the bar (read once per layout and frame) */
@@ -771,6 +772,13 @@ int app_anime_on(void) {
   return strcmp(store_get("animeTab", "false"), "true") == 0;
 }
 static int chipOn(int i) {
+#ifdef __ANDROID__
+  if (i == NAV_SAVER)
+    return !form_touch(); /* TV only: a phone or tablet never shows it */
+#else
+  if (i == NAV_SAVER)
+    return 0;
+#endif
   return i == NAV_CATALOGUE ? catVis : i == NAV_ANIME ? aniVis : 1;
 }
 /* the tab a page belongs to: a collection tile's page is the Catalogue's, the other pages under a tab are counted as
@@ -810,7 +818,7 @@ static void topnav_layout(void) {
   for (int pass = 0; pass < 3; pass++) {
     tot = BAR_H;
     w[NAV_SEARCH] = BAR_H;
-    for (int i = NAV_HOME; i <= NAV_LIB; i++) {
+    for (int i = NAV_HOME; i <= NAV_LAST; i++) {
       if (!chipOn(i))
         continue; /* (no word, no gap) */
       w[i] = text_width(chipLabel(i), tabPx, 500, 0) + 2 * pad;
@@ -825,8 +833,8 @@ static void topnav_layout(void) {
   } /* a long language: less room round the words first, then smaller words */
   int rtl = app_rtl();
   float x = SB_W / 2 - tot / 2;
-  for (int k = 0; k <= NAV_LIB; k++) {
-    int i = rtl ? NAV_LIB - k : k; /* mirrored: Search at the right end */
+  for (int k = 0; k <= NAV_LAST; k++) {
+    int i = rtl ? NAV_LAST - k : k; /* mirrored: Search at the right end */
     topNav.chipX[i] = x;
     topNav.chipW[i] = w[i];
     if (chipOn(i))
@@ -841,7 +849,7 @@ void topnav_relayout(void) {
 }
 static void topnav_paint(void) {
   topnav_layout();
-  int fc = topNav.active && topNav.idx >= 0 && topNav.idx <= NAV_LIB && !update_pill_focused() && !profpanel_is_open()
+  int fc = topNav.active && topNav.idx >= 0 && topNav.idx <= NAV_LAST && !update_pill_focused() && !profpanel_is_open()
                ? topNav.idx
                : -1; /* (the profile menu out: its own pill is the focus) */
   if (fc >= 0) {
@@ -863,7 +871,7 @@ static void topnav_paint(void) {
 }
 void topnav_focus(void) {
   topNav.active = 1;
-  if (topNav.idx < 0 || topNav.idx > NAV_LIB || !chipOn(topNav.idx))
+  if (topNav.idx < 0 || topNav.idx > NAV_LAST || !chipOn(topNav.idx))
     topNav.idx = NAV_HOME; /* Settings has no item: up from it lands on Home */
   topnav_paint();
 }
@@ -916,6 +924,17 @@ static void topnav_enter_content(void) {
     screens[SCR]->key(K_DOWN); /* Search and Settings keep their own top highlight */
   topnav_paint();
 }
+/* the Screensaver word (TV): the film pauses and saves, Origin's own saver and idle clock are reset, and the system
+   screensaver (whatever is set: Aerial Views) starts. The clock restarts again on return (app_away_tick). */
+static void saver_chip_go(void) {
+  player_away();
+  saver_stop();
+  app_touch();
+  if (!plat_screensaver_start()) {
+    fprintf(stderr, "[screensaver] system screensaver refused to start\n");
+    toast(T("Couldn\xe2\x80\x99t start the screensaver"), 3000, NULL);
+  }
+}
 static void topnav_nudge(void) {
   nudge_start(&topNav.nudge, K_UP);
 }
@@ -939,8 +958,10 @@ static int topnav_key(int k) {
       i += k == K_RIGHT ? 1 : -1; /* (a hidden Anime or Catalogue is stepped over) */
     if (i < 0)
       i = 0;
-    if (i > NAV_LIB)
-      i = NAV_LIB;
+    while (i > NAV_LIB && !chipOn(i))
+      i--; /* (no Screensaver word off a TV: the bar ends at My List) */
+    if (i > NAV_LAST)
+      i = NAV_LAST;
     if (i == topNav.idx) {
       nudge_start(&topNav.nudge, k);
       return 1;
@@ -951,10 +972,18 @@ static int topnav_key(int k) {
       topnav_paint();
       return 1;
     } /* Search opens on OK only */
+    if (i == NAV_SAVER) {
+      topnav_flush(1);
+      topNav.idx = i;
+      topnav_paint();
+      return 1;
+    } /* Screensaver starts on OK only (the page stays) */
     topNav.idx = i;
     topnav_paint();
     topNav.want = i;
     topNav.swAt = NOW + 0.15;
+  } else if (k == K_OK && topNav.idx == NAV_SAVER) {
+    saver_chip_go();
   } else if (k == K_DOWN || k == K_OK) {
     topnav_flush(0);
     if (topNav.idx == NAV_SEARCH && SCR != SCR_SEARCH) {
@@ -1005,6 +1034,13 @@ static void chip_act(int i, int b) {
   }
   if (i == NAV_SET) {
     profpanel_open();
+    return;
+  }
+  if (i == NAV_SAVER) {
+    topnav_flush(1);
+    topNav.active = 1;
+    topNav.idx = i;
+    saver_chip_go();
     return;
   }
   topnav_flush(1);
@@ -1060,7 +1096,7 @@ void topnav_draw(void) {
     return;
   int rtl = app_rtl();
   if (!signin && pg < 0.3f) {
-    for (int i = 0; i <= NAV_LIB; i++)
+    for (int i = 0; i <= NAV_LAST; i++)
       if (chipOn(i))
         hit_add_nav(topNav.chipX[i], BAR_Y - BAR_H / 2, topNav.chipW[i], BAR_H, chip_focus, chip_act, i, 0);
     hit_add_nav(rtl ? topNav.chipX[NAV_SET] - 34 : topNav.chipX[NAV_SET], BAR_Y - 30, PIC_D + 34, BAR_H, chip_focus,
@@ -1082,8 +1118,8 @@ void topnav_draw(void) {
   float nx = nudge_x(&topNav.nudge), ny = nudge_y(&topNav.nudge);
   if (!signin) {
     /* the page you are on, the focus elsewhere: a dark grey pill */
-    static Tween mk[NAV_LIB + 1], em[NAV_LIB + 1];
-    for (int i = 0; i <= NAV_LIB; i++) {
+    static Tween mk[NAV_LAST + 1], em[NAV_LAST + 1];
+    for (int i = 0; i <= NAV_LAST; i++) {
       if (!chipOn(i))
         continue;
       tween_to(&mk[i], chipCur(i) && !topNav.active ? 1 : 0, 0.2f, EASE_CSS_EASE);
@@ -1098,7 +1134,7 @@ void topnav_draw(void) {
       gfx_rrect(topNav.px.v, BAR_Y - BAR_H / 2, topNav.pw.v, BAR_H, BAR_H / 2, col_alpha(PILL_ON, pa));
       gfx_offset_pop();
     }
-    for (int i = 0; i <= NAV_LIB; i++) {
+    for (int i = 0; i <= NAV_LAST; i++) {
       if (!chipOn(i))
         continue;
       int f = chipFocused(i);
@@ -2549,6 +2585,7 @@ void app_away_tick(void) {
   if (awayHandled) {
     awayHandled = 0;
     sound_quiet(player_open());
+    app_touch(); /* a long dream left the idle clock stale: Origin's own saver would fire within seconds */
     fprintf(stderr, "[life] back: one redraw on return; playback stays paused until Play\n");
   }
 }
