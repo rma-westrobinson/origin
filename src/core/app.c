@@ -924,8 +924,8 @@ static void topnav_enter_content(void) {
     screens[SCR]->key(K_DOWN); /* Search and Settings keep their own top highlight */
   topnav_paint();
 }
-/* the Screensaver word (TV): the film pauses and saves, Origin's own saver and idle clock are reset, and the system
-   screensaver (whatever is set: Aerial Views) starts. The clock restarts again on return (app_away_tick). */
+/* the Screensaver word (TV): the film pauses and saves, Origin's own saver and idle clock are reset, and the Aerial
+   Views preview (same videos as its screensaver) opens. The clock restarts again on return (app_away_tick). */
 static void saver_chip_go(void) {
   player_away();
   saver_stop();

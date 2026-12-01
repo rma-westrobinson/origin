@@ -64,7 +64,7 @@ void plat_immersive(int on);
 void plat_haptic(void);
 void plat_safe_area(int *top, int *bottom, int *left, int *right);
 int plat_open_url(const char *url);
-int plat_screensaver_start(void); /* Android TV: the system screensaver on demand (1 started; 0 elsewhere or refused) */
+int plat_screensaver_start(void); /* Android TV: opens the Aerial Views preview on demand (1 started; 0 elsewhere, not installed or refused) */
 /* voice search (Android: the system's speech recognizer through MainActivity; 0 / no-ops elsewhere):
    whether a recognizer is installed, open it (1 started), and the answer, once, from the main loop:
    1 = text copied to out, -1 = cancelled or nothing heard, 2 = the remote's mic key was pressed (nothing in out),

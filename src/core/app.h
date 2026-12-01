@@ -140,7 +140,7 @@ float app_hold_k(double since); /* 0..1 of a hold begun then, on the same clock 
 #define NAV_ANIME 4 /* anime only (board_disc_type 4); a setting hides it (off by default) */
 #define NAV_CATALOGUE 5 /* the collections and every addon catalogue (board_disc_type 3); a setting hides it */
 #define NAV_LIB 6 /* My List */
-#define NAV_SAVER 7 /* Android TV only: starts the system screensaver on demand (not a page; nothing opens) */
+#define NAV_SAVER 7 /* Android TV only: opens the Aerial Views preview on demand (not a page; nothing opens) */
 #define NAV_SET 8 /* not an item: Settings (opened from the profile panel or the red key); its box is the picture's */
 #define NAV_N 9
 #define NAV_LAST NAV_SAVER /* the last word on the bar */
