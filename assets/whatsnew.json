@@ -1,10 +1,10 @@
 {
-  "version": "3.1.4",
+  "version": "3.1.5",
   "items": [
     {
-      "icon": "g_spark",
-      "title": "Screensaver chip opens Aerial Views preview",
-      "text": "A new Screensaver button on the TV top bar, next to My List, opens the Aerial Views preview screen (same videos) and pauses the film first."
+      "icon": "nav_saver",
+      "title": "Screensaver chip is now an icon",
+      "text": "The Screensaver button on the TV top bar is now a mountains icon. It still opens the Aerial Views preview."
     }
   ]
 }

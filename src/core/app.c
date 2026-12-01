@@ -821,7 +821,7 @@ static void topnav_layout(void) {
     for (int i = NAV_HOME; i <= NAV_LAST; i++) {
       if (!chipOn(i))
         continue; /* (no word, no gap) */
-      w[i] = text_width(chipLabel(i), tabPx, 500, 0) + 2 * pad;
+      w[i] = (i == NAV_SAVER ? tabPx : text_width(chipLabel(i), tabPx, 500, 0)) + 2 * pad;
       tot += 8 + w[i];
     }
     if (tot <= SB_W - 400)
@@ -1147,6 +1147,8 @@ void topnav_draw(void) {
         gfx_offset_push(nx, ny);
       if (i == NAV_SEARCH)
         icon_draw("nav_search", x + (w - 32) / 2, BAR_Y - 16, 32, col);
+      else if (i == NAV_SAVER)
+        icon_draw("nav_saver", x + (w - tabPx) / 2, BAR_Y - tabPx / 2, tabPx, col);
       else
         text_draw(chipLabel(i), x + w / 2, BAR_Y - text_line_height(tabPx) / 2.0f, tabPx, 500, col, 0, 0, ALIGN_CENTER);
       if (f)
