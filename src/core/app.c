@@ -1420,6 +1420,27 @@ static void vig_draw(int mode, uint32_t c, float yMax) {
     }
   }
 }
+/* Stremio's page gradient, CSS linear-gradient(41deg, A 0%, B 100%): the axis points (sin41, -cos41) in screen
+   coordinates and the gradient line runs through the centre with half-length (|W sin| + |H cos|) / 2. The colour is
+   linear in x and y, so the four corners' values interpolated across one quad are exact. Physical direction, no RTL
+   flip. Works inside a bake target too (layout coordinates there as well). */
+void app_bg_gradient(float alpha) {
+  const float rad = 41.0f * 3.14159265f / 180.0f, dx = sinf(rad), dy = -cosf(rad);
+  const float W = SB_W, H = SB_H, half = (fabsf(W * dx) + fabsf(H * dy)) / 2;
+  const float px[4] = { 0, W, W, 0 }, py[4] = { 0, 0, H, H };
+  const uint32_t a = BG_GRAD_A, b = BG_GRAD_B;
+  int al = (int)(255 * (alpha < 0 ? 0 : alpha > 1 ? 1 : alpha) + 0.5f);
+  uint32_t c[4];
+  for (int i = 0; i < 4; i++) {
+    float t = 0.5f + ((px[i] - W / 2) * dx + (py[i] - H / 2) * dy) / (2 * half);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    int r = (int)(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t + 0.5f);
+    int g = (int)(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t + 0.5f);
+    int bl = (int)((a & 255) + ((b & 255) - (a & 255)) * t + 0.5f);
+    c[i] = RGBA(r, g, bl, al);
+  }
+  gfx_quad_pts(px, py, c);
+}
 static void bg_picture(const BgLayer *l, float alpha) {
   float u0, v0, u1, v1;
   img_cover_uv(l->aspect, SB_W / SB_H, 1, &u0, &v0, &u1, &v1);
@@ -1446,6 +1467,7 @@ static int bg_bake(BgLayer *l) {
     return 0;
   }
   gfx_target_begin(&l->baked, PAGE);
+  app_bg_gradient(1);
   bg_picture(l, 1);
   bg_shading(l->mode, 1);
   gfx_target_end();
@@ -1518,6 +1540,7 @@ void bg_draw(void) {
   float a = rv;
   if (a <= 0.001f)
     return;
+  app_bg_gradient(a); /* the page's own base: art layers fade in and out over it */
   if (bgFadingIn && bgFade.on) {
     bg_layer_draw(&bgL[!bgTop], a);
     bg_layer_draw(&bgL[bgTop], k * a);
@@ -2368,9 +2391,10 @@ static void key_core(int k, int down, int repeat) {
       ok_up();
     return;
   }
-  if (player_mini_key(k))
+  int viewKeys = camview_covers() && !pip_focused(); /* the camera viewer has the keys (its focus is on the camera) */
+  if (!viewKeys && player_mini_key(k))
     return; /* play, pause, stop: for the film in the corner */
-  if (campip_key(k))
+  if (!viewKeys && campip_key(k))
     return; /* and for the camera in the corner */
   /* the pointer appearing or hiding is the TV's own doing (it hides by itself, and shows when the remote is
      picked up): not input that stops the background trailer */
@@ -2770,6 +2794,7 @@ static void amb_bake(void) {
   if (!ambTOk)
     return;
   gfx_target_begin(&ambT, PAGE | 0xff000000u);
+  app_bg_gradient(1);
   if (welcome_is_open())
     login_backdrop_draw();
   else

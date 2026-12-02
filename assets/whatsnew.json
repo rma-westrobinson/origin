@@ -1,10 +1,20 @@
 {
-  "version": "3.1.6",
+  "version": "3.1.7",
   "items": [
     {
+      "icon": "g_star",
+      "title": "A new background, Stremio's own gradient",
+      "text": "The pages now sit on Stremio's dark purple and blue gradient instead of the flat background."
+    },
+    {
       "icon": "p_next",
-      "title": "Failed streams on mobile now offer tap buttons",
-      "text": "When a stream fails on the phone, tap Try the next stream or Close instead of the old dead-end prompt."
+      "title": "Finished episodes stay in Continue Watching",
+      "text": "When an episode ends, the series now stays in Continue Watching pointing at the next episode, the way Stremio does it."
+    },
+    {
+      "icon": "set_cam",
+      "title": "Swap the camera and the film",
+      "text": "Expand a camera while a show plays and the show moves to the corner instead of closing. Expand the show to swap back."
     }
   ]
 }

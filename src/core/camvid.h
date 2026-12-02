@@ -10,6 +10,8 @@ void camvid_load(const char *url); /* an rtsp:// address, account included: neve
 void camvid_unload(void); /* the decoder and the connection are let go */
 void camvid_set_window(float x, float y, float w, float h); /* layout units, kept inside the screen */
 void camvid_set_audio(int pct); /* the camera's sound, 0-100; 0 switches the audio track off (the default until set) */
+void camvid_set_above(int above); /* which plane is over: 1 the camera's over the film's (the corner camera), 0 the film's over the
+                                     camera's (the camera full screen, the film in the corner); SDL's stays over both */
 void camvid_pump(void); /* once a frame: takes in the player's state */
 VidState camvid_state(void);
 int camvid_live(void); /* a first frame has been shown */

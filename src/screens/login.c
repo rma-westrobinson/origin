@@ -532,7 +532,7 @@ static void lpill(float x, float y, float w, float h, float r, int foc, int seed
      top bar's focus) */
 #define INK (PAGE | 0xff000000u) /* the words on a focused, white control */
 void login_backdrop_draw(void) {
-  gfx_rect(0, 0, SB_W, SB_H, PAGE | 0xff000000u);
+  app_bg_gradient(1);
 } /* Home's own page colour, flat: the sign-in, Who's watching, the guide and the loading after signing in */
 
 /* ---- a phone (core/form.h): one column, typed on the system's keyboard. "Sign in with your browser" opens the

@@ -173,7 +173,7 @@ void splash_draw(void) {
   float x = frozenX >= 0 ? frozenX : gone ? timer_x(&out) : 0; /* 0..1 of the way out */
   if (signedAt > 0) {
     gfx_opacity_push(1 - ease_apply(EASE_CSS_EASE, x));
-    gfx_rect(0, 0, SB_W, SB_H, PAGE);
+    app_bg_gradient(1);
     login_backdrop_draw();
     login_loading_draw(signedAt, 1);
     gfx_opacity_pop();

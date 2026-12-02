@@ -112,7 +112,7 @@ static void tick(float dt) {
 }
 static void draw(void) {
   float bottom = phone_bottom();
-  gfx_rect(0, 0, SB_W, SB_H, PAGE);
+  app_bg_gradient(1);
   const char *q = search_query();
   const ItemList *l = search_results();
   /* the field */

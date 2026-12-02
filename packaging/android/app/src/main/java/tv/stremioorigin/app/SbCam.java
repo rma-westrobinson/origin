@@ -113,6 +113,30 @@ public final class SbCam {
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, v <= 0).build());
         });
     }
+    /* which plane is over: above = the camera's over the film's (the corner camera, as ever); not above = the film's
+       (and its subtitle view) over the camera's, the camera full screen and the film in the corner. SDL's surface stays
+       over both. Moving a SurfaceView in the box makes its surface again; both ExoPlayers were given their view with
+       setVideoSurfaceView, which binds the new surface when it is created, so a moved plane comes back by itself
+       (a flicker, not a black window) */
+    public static void setAbove(boolean above) {
+        ui.post(() -> {
+            if (box == null || holder == null || SbPlayer.holder == null) return;
+            int ci = box.indexOfChild(holder), fi = box.indexOfChild(SbPlayer.holder);
+            if (ci < 0 || fi < 0 || above == (ci > fi)) return;
+            ViewGroup.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            if (above) {
+                box.removeView(holder);
+                int at = Math.max(box.indexOfChild(SbPlayer.holder), SbPlayer.subs != null ? box.indexOfChild(SbPlayer.subs) : -1) + 1;
+                box.addView(holder, at, lp);
+            } else {
+                box.removeView(SbPlayer.holder);
+                if (SbPlayer.subs != null) box.removeView(SbPlayer.subs);
+                int at = box.indexOfChild(holder) + 1;
+                box.addView(SbPlayer.holder, at, lp);
+                if (SbPlayer.subs != null) box.addView(SbPlayer.subs, at + 1, lp);
+            }
+        });
+    }
     public static void setWindow(float x, float y, float w, float h) { ui.post(() -> { win = new float[] { x, y, w, h }; place(); }); }
     public static String error() { synchronized (SbCam.class) { return err; } }
     public static int poll(double[] out) { synchronized (SbCam.class) { System.arraycopy(snap, 0, out, 0, snap.length); int f = flags; flags = 0; return f; } }

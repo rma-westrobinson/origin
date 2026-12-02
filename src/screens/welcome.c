@@ -494,7 +494,7 @@ static void settings_page(float a, int focus, float usbOn, int about) {
     return;
   gfx_opacity_push(a);
   sgPage = a;
-  gfx_rect(0, 0, SB_W, SB_H, PAGE);
+  app_bg_gradient(1);
   porbs(0, 1);
   static const char *IC[7] = { "set_play", "set_subs", "set_aud", "set_look", "set_lang", "set_addon", "info" },
                     *LB[7] = { "Playback", "Subtitles", "Audio", "Appearance", "Language", "Addons", "About" };
@@ -584,7 +584,7 @@ static void search_page(float a, int typed, float res, float qrRing) {
     return;
   gfx_opacity_push(a);
   sgPage = a;
-  gfx_rect(0, 0, SB_W, SB_H, PAGE);
+  app_bg_gradient(1);
   porbs(1, 1);
   float qx = 96, qy = 160;
   static const char *WORD = "moon";
@@ -2433,7 +2433,7 @@ static void draw(void) {
   if (W.fromSignIn)
     login_backdrop_draw(); /* straight from signing in: its very background, carrying on */
   else
-    gfx_rect(0, 0, SB_W, SB_H, PAGE | 0xff000000u); /* Home's flat page colour (no frosted Home under it: one
+    app_bg_gradient(1); /* Home's page gradient (no frosted Home under it: one
                                                      full-screen blur less) */
   gfx_opacity_pop(); /* the sign-in's glows, on their one clock: the same from signing in through every page here, never
                         placed again */

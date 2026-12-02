@@ -108,6 +108,8 @@ static int cam_vol(void) {
 }
 /* the sound the camera plays now: only the visible window's, and only when sound is on */
 static int aud_pct(void) {
+  if (camview_on_camvid())
+    return sound_on() ? cam_vol() : 0; /* the full-screen viewer is on this player: its level */
   return C.open && !C.hidden && !C.paused && sound_on() ? cam_vol() : 0;
 }
 static void aud_apply(void) {
@@ -121,7 +123,7 @@ static void aud_apply(void) {
    heard over it; back to its own level when the camera goes. Each film load starts at full volume: set again then. */
 static void duck_tick(void) {
   int want = 100;
-  if (aud_pct() > 0 && player_open()) {
+  if (aud_pct() > 0 && player_busy()) { /* (the film in either window: full screen, or in the corner under a camera) */
     want = atoi(store_get("camFilmMix", "40"));
     want = want < 0 ? 0 : want > 100 ? 100 : want;
   }
@@ -257,8 +259,12 @@ void campip_swap(void) {
   if (f)
     F = campip_visible() ? 2 : 1;
 }
+void campip_aud_apply(void) {
+  aud_apply();
+}
 void campip_tick(void) {
   duck_tick();
+  aud_apply(); /* (the viewer's sound too, when it is on this player and the corner is closed) */
   if (!C.open)
     return;
   if (C.hidden && !player_mini())
@@ -385,7 +391,8 @@ int pip_focus_summon(void) {
 /* 1 when a corner window shows on a TV and does not yet have the focus: the one state in which OK waits to see if a
    second press follows (double-click OK, app.c). Anything else, OK acts at once. */
 int pip_dblok_armed(void) {
-  return !form_touch() && !F && vis_kind() != 0;
+  return !form_touch() && !F && vis_kind() != 0 &&
+         !camview_covers(); /* (over the camera viewer the camera has the keys and Down moves to the film) */
 }
 static void vol_step(int d) {
   int v = cam_vol() + d;
@@ -398,6 +405,10 @@ static void vol_step(int d) {
   C.volAt = app_now();
   aud_apply();
 }
+void pip_focus_film(void) {
+  if (player_mini_visible())
+    F = 1;
+}
 int pip_focus_key(int k) {
   if (!F)
     return 0;
@@ -406,6 +417,36 @@ int pip_focus_key(int k) {
   if (F != vis_kind()) { /* the window went (closed, or the other one took the corner) */
     F = 0;
     return 0;
+  }
+  if (camview_covers()) { /* the camera viewer is full screen and the film is the corner window: the swap and the camera
+                             steps below are not for it (they would float the camera over the viewer) */
+    switch (k) {
+    case K_OK:
+      F = 0;
+      player_mini_expand();
+      return 1;
+    case K_BACK:
+    case K_UP:
+      F = 0; /* the focus goes back to the camera; Back does not undo the swap on this press */
+      return 1;
+    case K_LEFT:
+    case K_RIGHT:
+    case K_DOWN:
+    case K_CH_UP:
+    case K_CH_DOWN:
+    case K_FF:
+    case K_REW:
+    case K_YELLOW:
+      return 1; /* stays on the film */
+    case K_PLAY:
+    case K_PAUSE:
+    case K_PLAYPAUSE:
+    case K_STOP:
+      return 0; /* the film own media keys */
+    default:
+      F = 0;
+      return 0;
+    }
   }
   switch (k) {
   case K_OK:

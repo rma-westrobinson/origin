@@ -2337,7 +2337,7 @@ static void ph_switch(float x, float cy, int on) {
   gfx_circle(on ? x + 34 : x + 14, cy, 11, on ? SET_FOCUS_TEXT : SET_ICON);
 }
 static void draw_phone(void) {
-  gfx_rect(0, 0, SB_W, SB_H, PAGE);
+  app_bg_gradient(1);
   int lv = S.zone == 2 ? 2 : S.zone == 1 ? 1 : 0;
   if (lv != phLevel) {
     phLevel = lv;

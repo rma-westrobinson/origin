@@ -142,6 +142,11 @@ int lib_series_watched(const cJSON *lit, const cJSON *videos);
 void lib_set_eps_watched(cJSON *lit, const cJSON *videos, const char **epIds, int n, int on);
 void lib_set_movie_watched(cJSON *lit, int on);
 void lib_ep_watched_map(const cJSON *lit, const cJSON *videos, int *outFlags); /* flags[i] per videos[i] */
+/* the current episode marked: the pointer (video_id) moves to the next aired, unwatched episode at offset 1 (up next,
+   as Stremio does). flags: per video, as lib_ep_watched_map. 1 when it moved, 0 when there is no such episode */
+int lib_advance_pointer(cJSON *lit, const cJSON *videos, const int *flags);
+int lib_ep_is_watched(const cJSON *lit, const cJSON *videos, const char *vid);
+void lib_touch_last_watched(const char *id, int force); /* lastWatched = now, nothing else; sent as a progress save */
 cJSON *lib_new_item(const Item *it);
 void lib_save(cJSON *lit); /* mtime, store, push */
 /* force = push to the account now (pause, close, end); otherwise at most once a minute */

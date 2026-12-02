@@ -221,5 +221,9 @@ int app_quitting(void);
 
 /* the page colour */
 #define PAGE RGB(30, 28, 42)
+/* Stremio's own page background: linear-gradient(41deg, #0C0B11 0%, #1A173E 100%) (stremio-web styles.less) */
+#define BG_GRAD_A RGB(12, 11, 17)
+#define BG_GRAD_B RGB(26, 23, 62)
+void app_bg_gradient(float alpha); /* the 41deg gradient over the whole layout, one quad */
 #define UPD_DOT RGB(0xf2, 0xf2, 0xf2) /* an update waiting: a plain white dot, never a title's colour */
 #endif

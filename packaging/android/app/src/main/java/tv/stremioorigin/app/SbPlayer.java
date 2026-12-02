@@ -48,6 +48,7 @@ public final class SbPlayer {
     static FrameLayout clip;          // the window (or a crop's destination), clipping
     static SurfaceView surface;       // the picture, sized and placed inside the clip
     static SubtitleView subs;
+    static FrameLayout holder;        // the full-box frame the clip sits in (its place among the box's children sets which plane is over)
     static ExoPlayer player;
     static ViewGroup box;
 
@@ -70,7 +71,7 @@ public final class SbPlayer {
         clip.addView(surface, new FrameLayout.LayoutParams(0, 0));
         subs = new SubtitleView(c); subs.setUserDefaultStyle(); subs.setUserDefaultTextSize();
         // the clip goes in a full-box frame so it can be placed anywhere inside
-        FrameLayout holder = new FrameLayout(c) {
+        holder = new FrameLayout(c) {
             @Override protected void onLayout(boolean ch, int l, int t, int r, int bt) { super.onLayout(ch, l, t, r, bt); place(); }
         };
         holder.addView(clip, new FrameLayout.LayoutParams(0, 0));

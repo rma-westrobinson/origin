@@ -1,5 +1,6 @@
 #include "screens/cameras.h"
 #include "core/app.h"
+#include "core/camvid.h"
 #include "core/hit.h"
 #include "core/httpd.h"
 #include "core/i18n.h"
@@ -282,6 +283,10 @@ static struct {
   int open, retry;
   double at, liveAt, hintAt;
   char name[48], url[360], err[300];
+  int camvid; /* a film holds the main player (full screen minimized, or already in the corner): the viewer plays on the
+                 camera player, full screen, and the film stays in the corner */
+  int swap;   /* the film was minimized by opening this viewer: Back and expanding the film put it back */
+  int planeFilm; /* the film's plane was put over the camera's (camvid_set_above(0) is in force) */
   Screen *under;
   double soundAt; /* the sound level was changed: its chip shows */
 } V;
@@ -299,20 +304,58 @@ static void view_load(void) {
   V.at = app_now();
   V.liveAt = 0;
   fprintf(stderr, "[camera] opening %s\n", V.name);
-  video_load(V.url);
+  if (V.camvid) {
+    if (!V.planeFilm) { /* the film is in the corner over the camera's plane */
+      camvid_set_above(0);
+      V.planeFilm = 1;
+    }
+    camvid_load(V.url);
+  } else
+    video_load(V.url);
+}
+/* the camera's plane is over the film's again (as the corner camera has it) */
+static void plane_restore(void) {
+  if (V.planeFilm) {
+    camvid_set_above(1);
+    V.planeFilm = 0;
+  }
 }
 static void view_close(void) {
   if (!V.open)
     return;
   V.open = 0;
-  video_unload();
-  video_set_volume(100, 0); /* (the camera's level was the player's: the next film starts at its own) */
+  if (V.camvid) {
+    camvid_unload(); /* (the film's decoder and its volume are not touched: it plays on in the corner) */
+    plane_restore();
+  } else {
+    video_unload();
+    video_set_volume(100, 0); /* (the camera's level was the player's: the next film starts at its own) */
+  }
+  V.camvid = V.swap = 0;
   if (app_overlay == &viewScr)
     app_overlay = V.under;
   V.under = NULL;
 }
 int camview_covers(void) {
   return V.open && app_overlay == &viewScr;
+}
+int camview_on_camvid(void) {
+  return camview_covers() && V.camvid;
+}
+/* the corner film goes full screen with the viewer open (called by the film, once it is no longer in the corner): the
+   viewer closes and the last camera floats in the corner again */
+void camview_film_expand(void) {
+  if (!V.open)
+    return;
+  view_close();
+  campip_float_last(); /* (pipCam names this camera: the viewer stored it) */
+}
+/* Back in a swapped viewer: the film comes back full screen (which closes the viewer and floats the camera) */
+void camview_swap_undo(void) {
+  if (V.open && V.swap && player_mini())
+    player_mini_expand();
+  else
+    view_close();
 }
 int camview_live(void) {
   return camview_covers() && !V.err[0] && V.liveAt > 0;
@@ -352,11 +395,19 @@ static int view_key(int k) {
     return 1;
   }
   if (k == K_BACK || k == K_EXIT || k == K_STOP) {
-    view_close();
+    if (V.swap)
+      camview_swap_undo();
+    else
+      view_close();
     return 1;
   }
   if (k == K_LEFT || k == K_RIGHT || k == K_CH_UP || k == K_CH_DOWN) { /* another camera, in this same view */
     view_step(k == K_RIGHT || k == K_CH_UP ? 1 : -1);
+    return 1;
+  }
+  if (k == K_DOWN && V.camvid && player_mini_visible()) { /* a film in the corner: Down goes to it (REW lowers the sound) */
+    pip_focus_film();
+    V.hintAt = app_now();
     return 1;
   }
   if (k == K_UP || k == K_DOWN || k == K_FF || k == K_REW || k == K_YELLOW) { /* the camera's sound: louder, quieter, on/off */
@@ -371,7 +422,10 @@ static int view_key(int k) {
       if (d > 0)
         store_set("camSound", "true");
     }
-    video_set_volume(view_level(), 0);
+    if (V.camvid)
+      campip_aud_apply(); /* the camera player's level (and the film ducks under it) */
+    else
+      video_set_volume(view_level(), 0);
     V.soundAt = V.hintAt = app_now();
     return 1;
   }
@@ -382,6 +436,30 @@ static void view_tick(float dt) {
   (void)dt;
   if (!V.open)
     return;
+  if (V.swap && !player_busy()) { /* the film ended, failed or was closed: nothing to swap back to */
+    V.swap = 0;
+    plane_restore();
+  }
+  if (V.camvid) {
+    camvid_pump(); /* (the corner is closed while the viewer is up, so nothing else pumps this player) */
+    VidState cs = camvid_state();
+    if ((cs == VID_ERROR || cs == VID_ENDED) && !V.err[0]) {
+      snprintf(V.err, sizeof V.err, "%s", T("Could not open the camera")); /* (the player's own words are not kept) */
+      fprintf(stderr, "[camera] %s: no picture\n", V.name);
+    }
+    if (!V.err[0] && camvid_live() && (cs == VID_PLAYING || cs == VID_BUFFERING)) {
+      if (!V.liveAt) {
+        V.liveAt = app_now();
+        V.hintAt = V.liveAt;
+      }
+      app_touch();
+    }
+    if (!V.err[0] && !V.liveAt && app_now() - V.at > 20) {
+      snprintf(V.err, sizeof V.err, "no picture after 20 s");
+      camvid_unload();
+    }
+    return;
+  }
   video_pump();
   int hm = video_has_media();
   if (hm && !viewHm)
@@ -419,6 +497,8 @@ static void view_draw(void) {
     return;
   int live = !V.err[0] && V.liveAt;
   hit_act(0, 0, SB_W, SB_H, view_click, 0, 0);
+  if (V.camvid)
+    camvid_set_window(0, 0, SB_W, SB_H); /* (the film's window is placed by the film itself, in the corner) */
   if (!live)
     gfx_rect(0, 0, SB_W, SB_H, BLACK_A(255)); /* the picture is not up: a black page; once it is, the window is see-through */
   int rtl = app_rtl();
@@ -474,9 +554,18 @@ void cameras_view(const Camera *c) {
     toast(T("Add the stream address first"), 2200, NULL);
     return;
   }
-  player_mini_close(); /* one decoder: a film kept in the corner goes first (a film full screen is not under Settings) */
   btr_release();
-  if (player_busy()) {
+  int swap = 0;
+  if (player_open()) { /* a film full screen: it goes to the corner and plays on; the camera takes the screen on the
+                          second player */
+    if (!camvid_available() || !player_minimize()) {
+      toast(T("Close the film first"), 2200, NULL);
+      return;
+    }
+    swap = 1;
+  } else if (player_mini() && !camvid_available())
+    player_mini_close(); /* no second player here: one decoder, the film kept in the corner goes first, as ever */
+  if (player_busy() && !camvid_available()) {
     toast(T("Close the film first"), 2200, NULL);
     return;
   }
@@ -487,6 +576,9 @@ void cameras_view(const Camera *c) {
   snprintf(V.name, sizeof V.name, "%s", c->name[0] ? c->name : T("Camera"));
   snprintf(V.url, sizeof V.url, "%s", url);
   V.under = app_overlay == &viewScr ? NULL : app_overlay;
+  V.camvid = player_busy(); /* the film has the main decoder (in the corner now): the camera plays on the second */
+  V.swap = swap;
+  V.planeFilm = 0;
   V.open = 1;
   V.hintAt = app_now();
   app_overlay = &viewScr;

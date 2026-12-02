@@ -9,7 +9,7 @@
 #include <string.h>
 
 static jclass cls;
-static jmethodID mLoad, mUnload, mWin, mPoll, mErr, mAudio;
+static jmethodID mLoad, mUnload, mWin, mPoll, mErr, mAudio, mAbove;
 static struct {
   double st, live;
 } S;
@@ -52,6 +52,7 @@ static int bind(void) {
   M(mPoll, "poll", "([D)I");
   M(mErr, "error", "()Ljava/lang/String;");
   M(mAudio, "setAudio", "(I)V");
+  M(mAbove, "setAbove", "(Z)V");
 #undef M
   cls = g;
   fprintf(stderr, "[camvid] second player bridge ready\n");
@@ -88,6 +89,13 @@ void camvid_set_audio(int pct) {
     return;
   (*e)->CallStaticVoidMethod(e, cls, mAudio, (jint)(pct < 0 ? 0 : pct > 100 ? 100 : pct));
   clear_exc(e, "audio");
+}
+void camvid_set_above(int above) {
+  JNIEnv *e = env();
+  if (!bind() || !e)
+    return;
+  (*e)->CallStaticVoidMethod(e, cls, mAbove, (jboolean)(above ? 1 : 0));
+  clear_exc(e, "above");
 }
 static float lw[4] = { -1, -1, -1, -1 };
 void camvid_set_window(float x, float y, float w, float h) {

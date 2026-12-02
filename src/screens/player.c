@@ -1,6 +1,7 @@
 #include "screens/player.h"
 #include "screens/board.h"
 #include "screens/campip.h"
+#include "screens/cameras.h"
 #include "core/party.h"
 #include "screens/phone.h"
 #include "core/app.h"
@@ -473,6 +474,8 @@ static struct {
   int curAud;
   int autoAudDone;
   int didResume;
+  double resumeTarget; /* the second a resume or seek was asked to land on (0 none): saves wait while the picture is still
+                          settling near the start, so a position of 0 never overwrites a real one */
   /* sound this TV can't decode (DTS, TrueHD): when the DTS track started playing, the codecs refused on this stream
      (error 200), what was said */
   struct {
@@ -811,7 +814,37 @@ static void save_progress(int push) {
   if (!P.id[0] || P.isTrailer || d <= 0 || !P.live || !P.didResume || getenv("SB_PLAY_NOSAVE"))
     return; /* (not live, or before the resume seek: the position is 0 and would wipe a good resume point) */
   /* (SB_PLAY_NOSAVE: development plays leave the library alone) */
+  if (P.resumeTarget > 5) {
+    double t = video_time();
+    if (fabs(t - P.resumeTarget) < 5 || (!video_settling() && t > P.resumeTarget))
+      P.resumeTarget = 0; /* landed (or settled past it) */
+    else if (video_settling() && t < 2)
+      return; /* the seek is still on its way: the stored position is the true one; the next tick tries again (lastSave
+                 stays, forced saves too) */
+  }
   Item it = lib_item();
+  /* the end zone of an episode already marked watched: the record points on (or stays pointing on) to the next
+     episode, and a position past 95% must not pull it back to this one. Below 95% (a seek back) it saves as ever */
+  if (episodic() && P.videos && d > 0 && video_time() / d > 0.95 && lib_ep_is_watched(lib_get(P.id), P.videos, P.vid)) {
+    cJSON *l = lib_get(P.id);
+    const cJSON *st = js_obj(l, "state");
+    if (st && strcmp(js_str(st, "video_id", ""), P.vid)) {
+      lib_touch_last_watched(P.id, push);
+      P.lastSave = now_();
+      return;
+    }
+    if (st && js_num(st, "timeOffset", 0) > 0) {
+      const char *ids[1] = { P.vid };
+      lib_set_eps_watched(l, P.videos, ids, 1, 1); /* the pointer moves on again (it had come back by a seek) */
+      P.lastSave = now_();
+      return;
+    }
+    if (st) { /* the last episode (nothing to move to), offset already cleared */
+      lib_touch_last_watched(P.id, push);
+      P.lastSave = now_();
+      return;
+    }
+  }
   lib_set_progress(P.id, &it, P.vid, video_time() * 1000, d * 1000, push);
   P.lastSave = now_();
 }
@@ -834,10 +867,12 @@ static void try_resume(void) {
   if (P.didResume || P.isTrailer)
     return;
   P.didResume = 1;
+  P.resumeTarget = 0;
   if (P.startAt < 0)
     return; /* "Watch from the beginning" */
   if (P.startAt > 0) {
     video_seek(P.startAt);
+    P.resumeTarget = P.startAt;
     return;
   } /* another source: same moment */
   cJSON *l = lib_get(P.id);
@@ -850,6 +885,7 @@ static void try_resume(void) {
     double sec = off / 1000, d = js_num(st, "duration", 0) / 1000;
     if (!d || sec < d - 30) {
       video_seek(sec);
+      P.resumeTarget = sec;
       char ft[32];
       fmt_time(sec, ft, sizeof ft);
       snprintf(resumeMsg, sizeof resumeMsg, "%s%s", T("Resuming from "), ft); /* said as the picture comes up, not while it loads behind the art */
@@ -2972,6 +3008,7 @@ static void commit_seek(void) {
   double t = P.seekT, was = tlog() ? video_time() : 0;
   P.seekT = -1;
   video_seek(t);
+  P.resumeTarget = t; /* (a seek of the viewer's own: a save while it is on its way waits the same way) */
   if (tlog()) {
     fprintf(stderr, "[touch] seek sent: %.1f -> %.1f\n", was, t);
     tlogTarget = t;
@@ -6334,9 +6371,19 @@ static void mini_expand(int a, int b) {
   P.miniHid = P.miniHidPaused = 0;
   P.lastVw = -1; /* the picture is placed full screen again by the next tick */
   show_osd(0);
+  if (camview_covers())
+    camview_film_expand(); /* the camera viewer over it closes and the camera goes back to the corner (after the film is
+                              no longer in the corner: floating the camera must not hide it again) */
 }
 void player_mini_expand(void) {
   mini_expand(0, 0);
+}
+/* the film full screen goes to the corner (a camera takes the screen); 0 when it cannot (loading, failed, the setting off) */
+int player_minimize(void) {
+  if (!mini_ok())
+    return 0;
+  minimize();
+  return 1;
 }
 int player_mini_paused(void) {
   return P.open && P.mini && paused();
@@ -7236,7 +7283,7 @@ static void draw_art(void) {
   bake();
   int ss = P.ssOn && !P.closing; /* the screensaver: the cover comes back brighter and drifts very slowly (26 s each
                                     way); the logo alone */
-  gfx_rect(0, 0, SB_W, SB_H, PAGE);
+  app_bg_gradient(1);
   float asp;
   GLuint bg = P.bg[0] ? img_get(P.bg, 1280, 720, &asp) : 0;
   if (bg) {

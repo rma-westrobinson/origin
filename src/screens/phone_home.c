@@ -626,7 +626,7 @@ static void draw(void) {
   Ph *p = cur();
   int kind = p->kind;
   float bottom = phone_bottom();
-  gfx_rect(0, 0, SB_W, SB_H, PAGE);
+  app_bg_gradient(1);
   float th = top_h(p);
   if (phone_is_tablet() && p->hasHero && p->kind != 2) {
     scroller_limits(&p->heroSwipe, -1, 1);

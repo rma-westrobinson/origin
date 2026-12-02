@@ -451,7 +451,7 @@ static float episodes_draw(float y, float bottom) {
 }
 static void draw(void) {
   float top = phone_top_inset(), bottom = phone_bottom();
-  gfx_rect(0, 0, SB_W, SB_H, PAGE);
+  app_bg_gradient(1);
   touch_region(0, top, SB_W, bottom - top, NULL, &D.page);
   float y0 = top - D.page.off, y = y0, W = SB_W;
   /* the picture, its lower half fading into the page; it moves at half speed as the page scrolls */

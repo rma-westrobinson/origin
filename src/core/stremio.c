@@ -1815,6 +1815,24 @@ void lib_set_progress(const char *id, const Item *it, const char *vid, double to
   }
   lib_store(l, push);
 }
+/* the record's lastWatched made fresh and nothing else (a save in an episode's end zone, after the pointer has moved
+   on: the position must not move it back). Sent on the same rules as a progress save */
+void lib_touch_last_watched(const char *id, int force) {
+  cJSON *l = lib_get(id);
+  cJSON *s = l ? cJSON_GetObjectItemCaseSensitive(l, "state") : NULL;
+  if (!s)
+    return;
+  char iso[40];
+  now_iso(iso, sizeof iso);
+  cJSON_DeleteItemFromObjectCaseSensitive(s, "lastWatched");
+  cJSON_AddStringToObject(s, "lastWatched", iso);
+  int push = force || strcmp(progId, id) || SDL_GetTicks() - progPushT >= 60000;
+  if (push) {
+    copy_str(progId, sizeof progId, id);
+    progPushT = SDL_GetTicks();
+  }
+  lib_store(l, push);
+}
 
 /* the watched bitfield (stremio-core's format): "<anchor video id>:<anchor index+1>:<base64(zlib(bits))>" */
 static int cmp_vid(const void *a, const void *b) {
@@ -2008,6 +2026,98 @@ static void ep_encode(cJSON *s, const cJSON *videos, const int *flags) {
   cJSON_AddStringToObject(s, "watched", out);
   cJSON_DeleteItemFromObjectCaseSensitive(s, "watchedEpisodes");
 }
+/* the videos' indices in (season, episode) order (ordered_ids' order, as indices into the array) */
+static int ordered_idx(const cJSON *videos, int *out, int max) {
+  static double tmp[1024][3];
+  int n = 0;
+  const cJSON *v;
+  cJSON_ArrayForEach(v, videos) {
+    if (n >= max || n >= 1024)
+      break;
+    const cJSON *se = cJSON_GetObjectItemCaseSensitive(v, "season"), *ep = cJSON_GetObjectItemCaseSensitive(v, "episode");
+    int both = cJSON_IsNumber(se) && cJSON_IsNumber(ep);
+    tmp[n][0] = both ? se->valuedouble : -1e18;
+    tmp[n][1] = both ? ep->valuedouble : -1e18;
+    tmp[n][2] = n;
+    n++;
+  }
+  qsort(tmp, n, sizeof tmp[0], cmp_vid);
+  for (int i = 0; i < n; i++)
+    out[i] = (int)tmp[i][2];
+  return n;
+}
+/* aired as lib_series_watched counts it: a season above 0 and a release date that is not in the future */
+static int video_aired(const cJSON *v, double nowMs) {
+  const cJSON *se = cJSON_GetObjectItemCaseSensitive(v, "season");
+  if (!cJSON_IsNumber(se) || se->valuedouble <= 0)
+    return 0;
+  const char *rel = js_str(v, "released", js_str(v, "firstAired", NULL));
+  if (!rel)
+    return 0;
+  cJSON tmp = { 0 };
+  tmp.type = cJSON_String;
+  tmp.valuestring = (char *)rel;
+  double r = tms(&tmp);
+  return r && r <= nowMs;
+}
+/* Stremio's advance_to_video: with the current episode watched, the pointer moves to the next aired episode that is
+   not watched, at offset 1, so the series stays in Continue Watching as up next. The duration is left as it was
+   (the previous episode's: In progress needs it above 0). flags: per video, as lib_ep_watched_map. 1 when moved */
+int lib_advance_pointer(cJSON *lit, const cJSON *videos, const int *flags) {
+  cJSON *s = cJSON_GetObjectItemCaseSensitive(lit, "state");
+  if (!s || !videos)
+    return 0;
+  int nv = cJSON_GetArraySize(videos);
+  if (nv <= 0 || nv > 1024)
+    return 0;
+  static int ord[1024];
+  int n = ordered_idx(videos, ord, 1024);
+  char cur[80];
+  copy_str(cur, sizeof cur, js_str(s, "video_id", ""));
+  int at = -1;
+  for (int i = 0; i < n && at < 0; i++)
+    if (!strcmp(js_str(cJSON_GetArrayItem(videos, ord[i]), "id", ""), cur))
+      at = i;
+  if (at < 0)
+    return 0;
+  double nowMs = (double)time(NULL) * 1000;
+  for (int i = at + 1; i < n; i++) {
+    const cJSON *v = cJSON_GetArrayItem(videos, ord[i]);
+    if (flags[ord[i]] || !video_aired(v, nowMs))
+      continue;
+    const char *id = js_str(v, "id", "");
+    if (!id[0])
+      continue;
+    char nid[80];
+    copy_str(nid, sizeof nid, id);
+    cJSON_DeleteItemFromObjectCaseSensitive(s, "video_id");
+    cJSON_AddStringToObject(s, "video_id", nid);
+    cJSON_DeleteItemFromObjectCaseSensitive(s, "timeOffset");
+    cJSON_AddNumberToObject(s, "timeOffset", 1);
+    return 1;
+  }
+  return 0;
+}
+int lib_ep_is_watched(const cJSON *lit, const cJSON *videos, const char *vid) {
+  int nv = cJSON_GetArraySize(videos);
+  if (nv <= 0 || !vid || !vid[0])
+    return 0;
+  int *flags = calloc(nv, sizeof *flags);
+  if (!flags)
+    return 0;
+  lib_ep_watched_map(lit, videos, flags);
+  int k = 0, on = 0;
+  const cJSON *v;
+  cJSON_ArrayForEach(v, videos) {
+    if (!strcmp(js_str(v, "id", ""), vid)) {
+      on = flags[k];
+      break;
+    }
+    k++;
+  }
+  free(flags);
+  return on;
+}
 void lib_set_eps_watched(cJSON *lit, const cJSON *videos, const char **epIds, int n, int on) {
   int nv = cJSON_GetArraySize(videos);
   int *flags = calloc(nv ? nv : 1, sizeof *flags);
@@ -2051,12 +2161,17 @@ void lib_set_eps_watched(cJSON *lit, const cJSON *videos, const char **epIds, in
     now_iso(iso, sizeof iso);
     cJSON_DeleteItemFromObjectCaseSensitive(s, "lastWatched");
     cJSON_AddStringToObject(s, "lastWatched", iso);
+    int hit = 0;
     const char *cur = js_str(s, "video_id", "");
     for (int i = 0; i < n; i++)
-      if (!strcmp(epIds[i], cur)) {
-        cJSON_DeleteItemFromObjectCaseSensitive(s, "timeOffset");
-        cJSON_AddNumberToObject(s, "timeOffset", 0);
-      }
+      if (!strcmp(epIds[i], cur))
+        hit = 1;
+    /* the pointer's own episode marked: on to the next aired, unwatched one (up next), else the offset is cleared.
+       A mark of any other episode, or an unmark, moves nothing */
+    if (hit && !lib_advance_pointer(lit, videos, flags)) {
+      cJSON_DeleteItemFromObjectCaseSensitive(s, "timeOffset");
+      cJSON_AddNumberToObject(s, "timeOffset", 0);
+    }
   }
   free(flags);
   lib_save(lit);
@@ -2316,6 +2431,114 @@ static int account_wins(const cJSON *loc, double rm) {
     return 0;
   return js_bool(loc, "_unpushed", 0) || !strcmp(store_get("syncFix35", ""), "");
 }
+/* "<anchor>:<count>:<b64(zlib(bits))>" taken apart: the anchor id, its index + 1, the bits */
+static int wbits_parse(const char *str, char *anchor, size_t acap, int *alen, unsigned char *bytes, int *bn) {
+  char buf[4096];
+  copy_str(buf, sizeof buf, str);
+  char *last = strrchr(buf, ':');
+  if (!last)
+    return 0;
+  *last = 0;
+  char *c2 = strrchr(buf, ':');
+  if (!c2)
+    return 0;
+  *c2 = 0;
+  unsigned char comp[4096];
+  int cn = b64dec(last + 1, comp, sizeof comp);
+  uLongf n = 4096;
+  if (cn <= 0 || uncompress(bytes, &n, comp, cn) != Z_OK)
+    return 0;
+  copy_str(anchor, acap, buf);
+  *alen = atoi(c2 + 1);
+  *bn = (int)n;
+  return 1;
+}
+/* both bitfields on one anchor and count: the bit arrays OR straight into out */
+static int wbits_or(const char *a, const char *b, char *out, size_t cap) {
+  char an1[80], an2[80];
+  int l1, l2, n1, n2;
+  static unsigned char b1[4096], b2[4096];
+  if (!wbits_parse(a, an1, sizeof an1, &l1, b1, &n1) || !wbits_parse(b, an2, sizeof an2, &l2, b2, &n2) ||
+      strcmp(an1, an2) || l1 != l2)
+    return 0;
+  int n = n1 > n2 ? n1 : n2;
+  for (int i = 0; i < n; i++)
+    b1[i] = (i < n1 ? b1[i] : 0) | (i < n2 ? b2[i] : 0);
+  unsigned char comp[4096];
+  uLongf cn = sizeof comp;
+  char b64[6000];
+  if (compress(comp, &cn, b1, n) != Z_OK || cn > 3000)
+    return 0;
+  b64enc(comp, (int)cn, b64);
+  snprintf(out, cap, "%s:%d:%s", an1, l1, b64);
+  return 1;
+}
+/* The pull replaces a local item with the account's copy wholesale. One narrow guard: the account copy has no
+   resume offset while the local one has progress saved later (the 95% mark pushed a cleared offset, the real
+   position stayed local and unsent). The local progress fields carry over into the incoming copy and the watched
+   bitfields are united, and the result is stamped as new and not "unpushed" so the next sync sends it to the account.
+   Nothing else about the merge changes (account_wins, _unpushed, _mtime and the push selection are as they were) */
+static void pull_guard(const cJSON *loc, cJSON *inc) {
+  const cJSON *ls = js_obj(loc, "state");
+  cJSON *is = cJSON_GetObjectItemCaseSensitive(inc, "state");
+  if (!ls || !is || js_num(is, "timeOffset", 0) != 0 || js_num(ls, "timeOffset", 0) <= 0 ||
+      tms(cJSON_GetObjectItemCaseSensitive(ls, "lastWatched")) <= tms(cJSON_GetObjectItemCaseSensitive(is, "lastWatched")))
+    return;
+  /* the watched bitfields first (from the incoming copy's own state, before the progress fields move) */
+  const char *lw = js_str(ls, "watched", ""), *iw = js_str(is, "watched", "");
+  if (lw[0] && strcmp(lw, iw)) {
+    char merged[6200];
+    int ok = 0;
+    if (!iw[0]) {
+      copy_str(merged, sizeof merged, lw);
+      ok = 1;
+    } else if (wbits_or(lw, iw, merged, sizeof merged))
+      ok = 1;
+    else if (!strcmp(js_str(inc, "type", ""), "series")) {
+      /* different anchors or counts: united through the episodes' flags and re-encoded */
+      cJSON *own = NULL;
+      const cJSON *vids = videos_cached(js_str(inc, "_id", ""), &own);
+      int nv = cJSON_GetArraySize(vids);
+      int *f1 = nv > 0 ? calloc(nv, sizeof *f1) : NULL, *f2 = nv > 0 ? calloc(nv, sizeof *f2) : NULL;
+      if (f1 && f2) {
+        lib_ep_watched_map(loc, vids, f1);
+        lib_ep_watched_map(inc, vids, f2);
+        for (int i = 0; i < nv; i++)
+          f2[i] |= f1[i];
+        ep_encode(is, vids, f2);
+        iw = NULL; /* the encoded value is in place */
+      }
+      free(f1);
+      free(f2);
+      cJSON_Delete(own);
+      /* videos not at hand: the local bitfield stands in (it belongs to the copy with the later lastWatched) */
+      if (iw) {
+        copy_str(merged, sizeof merged, lw);
+        ok = 1;
+      }
+    } else {
+      copy_str(merged, sizeof merged, lw);
+      ok = 1;
+    }
+    if (ok) {
+      cJSON_DeleteItemFromObjectCaseSensitive(is, "watched");
+      cJSON_AddStringToObject(is, "watched", merged);
+    }
+  }
+  static const char *K[4] = { "timeOffset", "video_id", "duration", "lastWatched" };
+  for (int i = 0; i < 4; i++) {
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(ls, K[i]);
+    if (!v)
+      continue;
+    cJSON_DeleteItemFromObjectCaseSensitive(is, K[i]);
+    cJSON_AddItemToObject(is, K[i], cJSON_Duplicate(v, 1));
+  }
+  char iso[40];
+  now_iso(iso, sizeof iso);
+  cJSON_DeleteItemFromObjectCaseSensitive(inc, "_mtime");
+  cJSON_AddStringToObject(inc, "_mtime", iso);
+  cJSON_DeleteItemFromObjectCaseSensitive(inc, "_unpushed");
+}
 typedef struct {
   void (*cb)(int, void *);
   void *ud;
@@ -2340,8 +2563,12 @@ static void on_pull_get(int st, const unsigned char *b, size_t n, void *ud) {
     cJSON_ArrayForEach(it, items) {
       const char *id = js_str(it, "_id", NULL);
       if (id) {
+        cJSON *dup = cJSON_Duplicate(it, 1);
+        const cJSON *loc = cJSON_GetObjectItemCaseSensitive(lib_arr(), id);
+        if (loc && dup)
+          pull_guard(loc, dup);
         cJSON_DeleteItemFromObjectCaseSensitive(lib_arr(), id);
-        cJSON_AddItemToObject(lib_arr(), id, cJSON_Duplicate(it, 1));
+        cJSON_AddItemToObject(lib_arr(), id, dup);
         r->changed = 1;
       }
     }
