@@ -8,7 +8,8 @@ The diamond and the play button are G2 curves: every corner is a curvature-bump
 blend (sin^2 curvature profile integrated numerically), so curvature is
 continuous at the joins and throughout, where a circular arc would jump. The
 diamond's edges carry a gentle constant curvature into wider corners (the
-full-continuous treatment picked Dec 2, 2026). The play triangle sits at its
+full-continuous treatment picked Dec 2, 2026), and the play button's edges bow
+the same way at a subtler strength. The play triangle sits at its
 optical centre (incentre on the orb centre), not its bounding-box centre.
 Proportions and the ring's neon colours were measured from the previous icon
 art. This generator supersedes the tools/recolor-gold.py pipeline for these
@@ -145,7 +146,8 @@ def render(size):
     sag = 9.0
     ke = k_from_sagitta(edge_len, sag)
     dpoly = polygon_g2(diamond_v, [132, 132, 132, 132], k_edge=ke, sagitta=sag)
-    ppoly = polygon_g2(play_v, [48, 48, 48])
+    pke = k_from_sagitta(264.0, 4.0)
+    ppoly = polygon_g2(play_v, [56, 56, 56], k_edge=pke, sagitta=4.0)
     img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
     mask = Image.new('L', (S, S), 0)
     md = ImageDraw.Draw(mask)
