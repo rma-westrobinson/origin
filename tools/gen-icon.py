@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The icons are the original Origin icons recoloured gold and black by tools/recolor-gold.py (assets/logo.png, icon.png,
-splashicon.png and packaging/webos/icon.png, largeIcon.png): this script never redraws them. All it does is lay
-the logo on black to make the Android TV banner (packaging/android/banner.png, 640x360; the build
-resizes it to 320x180), the way the upstream build made it. Run from anywhere: tools/gen-icon.py. Needs Pillow."""
+"""Lays the logo on black to make the Android TV banner (packaging/android/banner.png, 640x360; the build
+resizes it to 320x180), the way the upstream build made it. The icon art itself is generated from vector
+geometry by tools/gen-icon-g2.py (G2 continuous curves); run that first, then this. Run from anywhere:
+tools/gen-icon.py. Needs Pillow."""
 import os
 from PIL import Image
 
