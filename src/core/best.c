@@ -580,6 +580,10 @@ static int rate(const Stream *s, const TvCaps *c, double mbps, double dur, BestR
   o->need = need;
   o->cap = cap;
   o->mute = mute;
+  o->hevc10 = (has_word(l, "x265") || has_word(l, "h265") || strstr(l, "h.265") || strstr(l, "h 265") ||
+               has_word(l, "hevc")) &&
+              (strstr(l, "10bit") || strstr(l, "10 bit") || strstr(l, "10-bit") || has_word(l, "hdr") ||
+               has_word(l, "hdr10"));
   if (resOut)
     *resOut = r;
   /* the summary: "4K  ·  DV HDR10  ·  EAC3 Atmos 5.1  ·  29.3 GB  ·  484 seeds" */
@@ -658,6 +662,22 @@ const Stream *best_pick(const Stream *const *list, int n, double durMin, const T
     if (!list[i] || !list[i]->url[0] || !rate(list[i], c, mbps, durMin, &rs[m], &res))
       continue;
     tk[m++] = res == mx ? 0 : 1 + (mx - res);
+  }
+  /* a TV with no HDR / Main10 fails on HEVC 10-bit: left out, unless that is all there is */
+  if (!c->hdr && m) {
+    int keep = 0;
+    for (int i = 0; i < m; i++)
+      if (!rs[i].hevc10)
+        keep++;
+    if (keep && keep < m) {
+      int k = 0;
+      for (int i = 0; i < m; i++)
+        if (!rs[i].hevc10) {
+          rs[k] = rs[i];
+          tk[k++] = tk[i];
+        }
+      m = k;
+    }
   }
   const BestRate *best = NULL;
   /* tiers in order; inside one, the first best score (the web's stable sort) */

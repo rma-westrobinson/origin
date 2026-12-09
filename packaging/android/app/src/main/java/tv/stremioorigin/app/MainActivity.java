@@ -519,11 +519,14 @@ public class MainActivity extends SDLActivity {
                 if (hc != null) for (int t : hc.getSupportedHdrTypes()) {
                     if (t == Display.HdrCapabilities.HDR_TYPE_HDR10) hdr = 1;
                     if (t == Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION) dv = 1; }
-                boolean dec4k = false;   // 4K counts only when a decoder takes it too (some boxes put out 4K but decode 1080p only)
+                boolean dec4k = false, main10 = false;   // 4K counts only when a decoder takes it too (some boxes put out 4K but decode 1080p only)
                 for (MediaCodecInfo ci : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
                     if (ci.isEncoder()) continue;
                     for (String t : ci.getSupportedTypes()) if (t.equalsIgnoreCase("video/hevc") || t.equalsIgnoreCase("video/avc")) {
                         try { MediaCodecInfo.VideoCapabilities vc = ci.getCapabilitiesForType(t).getVideoCapabilities(); if (vc != null && vc.isSizeSupported(3840, 2160)) dec4k = true; } catch (Exception ignored) {} }
+                    boolean hwDec = Build.VERSION.SDK_INT >= 29 ? ci.isHardwareAccelerated() : !(ci.getName().startsWith("OMX.google") || ci.getName().startsWith("c2.android"));
+                    if (hwDec) for (String t : ci.getSupportedTypes()) if (t.equalsIgnoreCase("video/hevc")) {   // a decoder that takes Main10 plays 10-bit even when the display lists no HDR10
+                        try { for (MediaCodecInfo.CodecProfileLevel pl : ci.getCapabilitiesForType(t).profileLevels) if (pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 || pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 || pl.profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus) main10 = true; } catch (Exception ignored) {} }
                     boolean hw = Build.VERSION.SDK_INT >= 29 ? ci.isHardwareAccelerated() : !(ci.getName().startsWith("OMX.google") || ci.getName().startsWith("c2.android"));
                     for (String t : ci.getSupportedTypes()) {
                         if (t.equalsIgnoreCase("video/av01") && hw) av1 = 1;
@@ -532,6 +535,7 @@ public class MainActivity extends SDLActivity {
                         if (t.equalsIgnoreCase("audio/ac3")) ac3 = 1;
                         if (t.equalsIgnoreCase("audio/eac3") || t.equalsIgnoreCase("audio/eac3-joc")) eac3 = 1;
                         if (t.equalsIgnoreCase("video/dolby-vision") && dv == 0 && hdr == 1) dv = 1; } }
+                if (main10) hdr = 1;   // after the loop: the Dolby Vision check above reads the display's HDR10 only
                 if (maxRes == 2160 && !dec4k) { maxRes = 1080; Log.i(TAG, "the screen takes 4K, no decoder does: 1080p"); }
                 androidx.media3.exoplayer.audio.AudioCapabilities ac = androidx.media3.exoplayer.audio.AudioCapabilities.getCapabilities(a);
                 if (ac.supportsEncoding(androidx.media3.common.C.ENCODING_DTS)) dts = 1;

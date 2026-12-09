@@ -1,1 +1,1 @@
-{"items":[{"icon":"p_play","text":"The diamond and the play button are redrawn with smooth, continuous curves, and the play button now sits at its optical centre.","title":"A new app icon"}],"version":"3.1.8"}
+{"items":[{"icon":"p_play","text":"A TV that can decode 10-bit video but does not report HDR no longer fails on HEVC 10-bit streams. Origin now reads the decoder, and when a TV truly cannot play them, picks another stream by itself.","title":"HEVC 10-bit playback fix"}],"version":"3.1.9"}
