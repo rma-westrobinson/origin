@@ -4,9 +4,18 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      # Both empty: a build. Both given: no build, the APK of that finished run is published as a release.
+      publish_run:
+        description: Publish the APK of this finished run (its id)
+        default: ''
+      publish_sha256:
+        description: The SHA-256 that APK must have (the build's log shows it)
+        default: ''
 
 jobs:
   build:
+    if: ${{ !inputs.publish_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -82,3 +91,30 @@ jobs:
           name: origin-android-armv7
           path: build/android/apk/*_android-armv7.apk
           if-no-files-found: error
+
+  publish:
+    # Only when asked for by hand. The TV's updater reads this repository's releases (src/core/update.c, UPD_GH).
+    if: ${{ inputs.publish_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the release and its tag
+      actions: read     # the finished run's APK
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.publish_run }}
+      WANT: ${{ inputs.publish_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ && "$WANT" =~ ^[0-9a-f]{64}$ ]]
+          gh run download "$RUN" -n origin-android-armv7 -D apk
+          f="$(ls apk/io.github.betterstremio.origin_*_android-armv7.apk)"
+          echo "$WANT  $f" | sha256sum -c -
+          v="$(basename "$f" | sed -E 's/^[^_]+_([0-9]+\.[0-9]+\.[0-9]+)_android-armv7\.apk$/\1/')"
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha="$(gh api "repos/$GH_REPO/actions/runs/$RUN" -q .head_sha)"
+          test -s "docs/release-notes/$v.md"
+          gh release create "v$v-custom" "$f" --target "$sha" --title "v$v" --notes-file "docs/release-notes/$v.md"
