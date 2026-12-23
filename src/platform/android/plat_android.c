@@ -172,6 +172,8 @@ int plat_map_key(const SDL_KeyboardEvent *e) {
     return K_REW;
   case SDL_SCANCODE_AUDIOFASTFORWARD:
     return K_FF;
+  case SDL_SCANCODE_AUDIONEXT:
+    return K_NEXT;
   default:
     break;
   }

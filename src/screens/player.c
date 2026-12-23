@@ -5090,6 +5090,13 @@ void player_key(int k, int down) {
     seek_by(1);
     return;
   }
+  if (k == K_NEXT) { /* as the controls' own button, which is there only then; held down, it counts once */
+    if (!P.isTrailer && P.next.has)
+      next_auto();
+    else
+      show_osd(1);
+    return;
+  }
   if (k == K_BACK) {
     back();
     return;

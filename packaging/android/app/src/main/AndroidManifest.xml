@@ -49,6 +49,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- originplus://open: brings the app up and nothing more (its path and extras are never read). Android TV's
+                 remote service, which Home Assistant uses, opens apps by a link only -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="originplus" android:host="open" />
+            </intent-filter>
         </activity>
         <!-- hands the downloaded update APK (cache dir) to the system installer: SbUpdater.install -->
         <provider
