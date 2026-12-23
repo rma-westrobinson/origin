@@ -15,6 +15,7 @@
 #define SB_HAS_USB 0
 #define SB_CAMVID 1 /* a second player for a camera in the corner (core/camvid.h, SbCam.java) */
 #define SB_HAS_CAST 1
+#define SB_NOWPLAYING 1 /* the film told to the system: a MediaSession (platform/nowplaying.h, SbNowPlaying.java) */
 #define SB_HAS_DTS 0
 #define SB_GL_ES 1
 #define SB_TV_PACER 1

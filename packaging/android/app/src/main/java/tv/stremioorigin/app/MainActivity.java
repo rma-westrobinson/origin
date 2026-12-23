@@ -147,12 +147,13 @@ public class MainActivity extends SDLActivity {
     /* (the PiP window closed with its X stops the activity too: the film is paused unless the window is still up) */
     @Override protected void onStop() {
         super.onStop();
+        boolean inPip = touch && Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode();
+        if (!inPip) SbNowPlaying.setHidden(true);
         if (!touch) return;
-        boolean inPip = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode();
         if (!inPip) pipEntering = false;   // (the window never came: it was Home, the screen off, or a refusal)
         if (!(pipKeep() && inPip)) SbPlayer.pause();
     }
-    @Override protected void onResume() { super.onResume(); pipEntering = false; SbUpdater.onResume(this); if (touch && film == 1) applyFilm(true); }
+    @Override protected void onResume() { super.onResume(); pipEntering = false; SbNowPlaying.setHidden(false); SbUpdater.onResume(this); if (touch && film == 1) applyFilm(true); }
 
     // ---- Android's own picture-in-picture (phones and tablets): the film floats over other apps ----
     /* the C side arms it (app.c) while a film plays full screen: the picture's size, for the window's shape; 0 = not now */
@@ -388,6 +389,7 @@ public class MainActivity extends SDLActivity {
        the next launch would run main() again over the last run's C globals ("quitting" still set: the app closed on its
        first frame, issue #1). So the process ends here, and every launch starts a fresh one. */
     @Override protected void onDestroy() {
+        SbNowPlaying.release();
         SbPlayer.release();
         SbCam.release();
         SbCamGrid.release();

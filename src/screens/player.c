@@ -6156,6 +6156,21 @@ int player_cast_state(double *pos, double *du, char *title, int cap) {
   *du = dur();
   return vs == VID_ENDED ? 4 : vs == VID_ERROR ? 5 : paused() ? 3 : vs == VID_LOADING || vs == VID_BUFFERING ? 1 : 2;
 }
+int player_now_card(char *title, int tcap, char *sub, int scap, double *pos, double *du) {
+  sub[0] = 0;
+  int st = player_cast_state(pos, du, title, tcap);
+  if (!st || st == 5 || P.isTrailer || !strcmp(P.type, "other"))
+    return 0;
+  if (P.episode > 0) { /* (an anime episode has no season: "E5") */
+    char se[32];
+    if (P.season >= 0)
+      snprintf(se, sizeof se, "S%d:E%d", P.season, P.episode);
+    else
+      snprintf(se, sizeof se, "E%d", P.episode);
+    snprintf(sub, (size_t)scap, "%s%s%s", se, P.epTitle[0] ? " · " : "", P.epTitle);
+  }
+  return st;
+}
 /* what plays now, for the watch party: a film (never a trailer) with its picture up; 1 when so. paused: 1 when paused */
 int player_now(char *type, char *id, char *vid, char *name, int cap) {
   if (type)

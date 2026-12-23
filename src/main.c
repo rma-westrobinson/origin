@@ -255,6 +255,9 @@ static void on_crash(int sig, siginfo_t *si, void *uc) {
 #include "core/applog.h"
 #include "core/httpd.h"
 #include "platform/plat.h"
+#if SB_NOWPLAYING
+#include "platform/nowplaying.h"
+#endif
 #include "ui/gfx.h"
 #include "ui/text.h"
 #include "ui/img.h"
@@ -1138,6 +1141,9 @@ int main(int argc, char **argv) {
     }
 #endif
     app_away_tick();
+#if SB_NOWPLAYING
+    nowplaying_tick(app_away());
+#endif
 #if SB_WEBOS
     if (app_away() && plat_lifecycle(NULL) > 0)
       app_away_set(0); /* SAM can answer before focus loss; SDL focus is the final webOS backstop */
