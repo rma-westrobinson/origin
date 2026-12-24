@@ -1540,7 +1540,10 @@ void bg_draw(void) {
   float a = rv;
   if (a <= 0.001f)
     return;
-  app_bg_gradient(a); /* the page's own base: art layers fade in and out over it */
+  /* the page's own base: art layers fade in and out over it (a baked one, in whole, has it already: a full screen the
+     GPU need not fill twice) */
+  if (a < 0.999f || bgFade.on || !bgL[bgTop].url[0] || !bg_bake(&bgL[bgTop]))
+    app_bg_gradient(a);
   if (bgFadingIn && bgFade.on) {
     bg_layer_draw(&bgL[!bgTop], a);
     bg_layer_draw(&bgL[bgTop], k * a);

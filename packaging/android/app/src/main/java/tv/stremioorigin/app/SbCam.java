@@ -56,7 +56,6 @@ public final class SbCam {
         holder.addView(clip, new FrameLayout.LayoutParams(0, 0));
         b.addView(holder, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         holder.setVisibility(View.GONE);   // nothing until a camera is loaded
-        ui.post(tick);
     }
     static void release() { ui.removeCallbacksAndMessages(null); if (player != null) { player.release(); player = null; } }
 
@@ -91,11 +90,12 @@ public final class SbCam {
             MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url)).build();
             player.setMediaSource(new RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(10000).createMediaSource(item));
             player.prepare(); player.setPlayWhenReady(true);
-            refresh();
+            ui.removeCallbacks(tick); ui.post(tick);
         });
     }
     public static void unload() {
         ui.post(() -> {
+            ui.removeCallbacks(tick);
             if (player != null) { player.stop(); player.clearMediaItems(); }
             if (holder != null) holder.setVisibility(View.GONE);
             firstFrame = hasError = false; vw = vh = 0;
@@ -141,6 +141,7 @@ public final class SbCam {
     public static String error() { synchronized (SbCam.class) { return err; } }
     public static int poll(double[] out) { synchronized (SbCam.class) { System.arraycopy(snap, 0, out, 0, snap.length); int f = flags; flags = 0; return f; } }
 
+    /* the snapshot's clock: only while a camera is loaded */
     static final Runnable tick = new Runnable() { @Override public void run() { refresh(); ui.postDelayed(this, 50); } };
     static void refresh() {
         double st = 0;

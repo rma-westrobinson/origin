@@ -2,7 +2,7 @@
 
 A Cloudflare Worker with two Durable Objects. It relays the commands of a watch party (play, pause, seek, a title
 change, optional chat) and carries invites between the devices of one Stremio account. Plain HTTP + JSON; the app polls
-(about once a second in a party, every 5 s outside one for invites). Nothing here sees a sign-in key, a stream address
+(about once a second in a party, every 10 s for invites). Nothing here sees a sign-in key, a stream address
 or an addon.
 
 ## Deploy (not done yet: no Cloudflare credentials on the build machine)

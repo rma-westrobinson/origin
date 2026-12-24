@@ -99,18 +99,11 @@ int campip_active(void) {
 int campip_visible(void) {
   return C.open && !C.hidden;
 }
-static int sound_on(void) {
-  return strcmp(store_get("camSound", "true"), "false") != 0;
-}
-static int cam_vol(void) {
-  int v = atoi(store_get("camVol", "100"));
-  return v < 0 ? 0 : v > 100 ? 100 : v;
-}
 /* the sound the camera plays now: only the visible window's, and only when sound is on */
 static int aud_pct(void) {
   if (camview_on_camvid())
-    return sound_on() ? cam_vol() : 0; /* the full-screen viewer is on this player: its level */
-  return C.open && !C.hidden && !C.paused && sound_on() ? cam_vol() : 0;
+    return cam_level(); /* the full-screen viewer is on this player: its level */
+  return C.open && !C.hidden && !C.paused ? cam_level() : 0;
 }
 static void aud_apply(void) {
   int a = aud_pct();
@@ -330,8 +323,8 @@ void campip_draw(void) {
   gfx_ring(x, y, w, h, 16, 2, WHITE_A(70));
   if (app_now() - C.volAt < 1.6 && live) {
     char b[64];
-    if (sound_on() && cam_vol() > 0)
-      snprintf(b, sizeof b, "%s %d%%", T("Camera sound"), cam_vol());
+    if (cam_level() > 0)
+      snprintf(b, sizeof b, "%s %d%%", T("Camera sound"), cam_level());
     else
       snprintf(b, sizeof b, "%s", T("Camera sound off"));
     float pw = text_width(b, 22, 700, 0) + 36;
@@ -395,13 +388,12 @@ int pip_dblok_armed(void) {
          !camview_covers(); /* (over the camera viewer the camera has the keys and Down moves to the film) */
 }
 static void vol_step(int d) {
-  int v = cam_vol() + d;
-  v = v < 0 ? 0 : v > 100 ? 100 : v;
-  char b[8];
-  snprintf(b, sizeof b, "%d", v);
-  store_set("camVol", b);
-  if (d > 0)
-    store_set("camSound", "true");
+  cam_level_step(d);
+  C.volAt = app_now();
+  aud_apply();
+}
+static void sound_toggle(void) {
+  cam_sound_toggle();
   C.volAt = app_now();
   aud_apply();
 }
@@ -485,11 +477,8 @@ int pip_focus_key(int k) {
       vol_step(-10);
     return 1;
   case K_YELLOW:
-    if (F == 2) {
-      store_set("camSound", sound_on() ? "false" : "true");
-      C.volAt = app_now();
-      aud_apply();
-    }
+    if (F == 2)
+      sound_toggle();
     return 1;
   case K_PLAY:
   case K_PAUSE:
@@ -578,9 +567,7 @@ static void tb_step(int a, int b) {
 static void tb_sound(int a, int b) {
   (void)a;
   (void)b;
-  store_set("camSound", sound_on() ? "false" : "true");
-  C.volAt = app_now();
-  aud_apply();
+  sound_toggle();
 }
 static void tb_swap(int a, int b) {
   (void)a;
@@ -624,7 +611,7 @@ void campip_focus_draw(int which, float x, float y, float w, float h) {
           bx += pill(bx, by, bh, "<", tb_step, -1) + 4;
           bx += pill(bx, by, bh, ">", tb_step, 1) + 4;
         }
-        bx += pill(bx, by, bh, sound_on() && cam_vol() > 0 ? T("Sound") : T("Muted"), tb_sound, 0) + 4;
+        pill(bx, by, bh, cam_level() > 0 ? T("Sound") : T("Muted"), tb_sound, 0);
       }
       if (which == 2 ? player_mini() : (campip_active() || cam_count() > 0))
         pill(x + w - m - 60, by, bh, which == 2 ? T("Film") : T("Camera"), tb_swap, 0);

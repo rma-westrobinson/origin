@@ -457,53 +457,47 @@ static int notice_item(const Item *it) {
   return has_word(it->name, NM, 6);
 }
 static void merge(void) {
-  Item *out = calloc(SMAX, sizeof(Item));
+  Item *found = calloc(SMAX, sizeof(Item)), *out = calloc(SMAX, sizeof(Item));
   int n = 0;
-#define ADD(it)                          \
-  do {                                   \
-    int dup = notice_item(it);           \
-    for (int d = 0; d < n; d++)          \
-      if (same_title(&out[d], (it)))     \
-        dup = 1;                         \
-    if (!dup && (it)->id[0] && n < SMAX) \
-      out[n++] = *(it);                  \
+  unsigned char src[SMAX]; /* where each came from (an addon that understands descriptions counts over the others) */
+#define ADD(it, from)                           \
+  do {                                          \
+    const Item *x_ = (it);                      \
+    if (!x_->id[0] || notice_item(x_))          \
+      break;                                    \
+    int d = 0;                                  \
+    while (d < n && !same_title(&found[d], x_)) \
+      d++;                                      \
+    if (d == n) {                               \
+      found[n] = *x_;                           \
+      src[n++] = (from);                        \
+    } else if ((from) == SR_AI)                 \
+      src[d] = SR_AI;                           \
   } while (0)
+#define FROM(c) (S.defs[c].ai ? SR_AI : SR_ADDON)
   for (int i = 0; i < S.top.n && n < SMAX; i++)
-    ADD(&S.top.items[i]);
+    ADD(&S.top.items[i], SR_IMDB);
   for (int j = 0; j < 40 && n < SMAX; j++)
     for (int c = 0; c < S.ncat && n < SMAX; c++)
       if (j < S.cat[c].n && j < S.pg[c].n0)
-        ADD(&S.cat[c].items[j]); /* the catalogs take turns */
+        ADD(&S.cat[c].items[j], FROM(c)); /* the catalogs take turns */
   for (int k = 0; k < SMAX && n < SMAX; k++) /* then the further pages, after everything the first ones gave */
     for (int c = 0; c < S.ncat && n < SMAX; c++)
       if (S.pg[c].n0 + k < S.cat[c].n)
-        ADD(&S.cat[c].items[S.pg[c].n0 + k]);
+        ADD(&S.cat[c].items[S.pg[c].n0 + k], FROM(c));
 #undef ADD
+#undef FROM
   { /* the best fits first; within a tier the order above stays */
-    char tier[SMAX];
-    for (int i = 0; i < n; i++) {
-      int src = SR_ADDON;
-      for (int k = 0; k < S.top.n && src != SR_IMDB; k++)
-        if (same_title(&out[i], &S.top.items[k]))
-          src = SR_IMDB;
-      for (int c = 0; c < S.ncat && src != SR_AI; c++)
-        if (S.defs[c].ai)
-          for (int k = 0; k < S.cat[c].n && src != SR_AI; k++)
-            if (same_title(&out[i], &S.cat[c].items[k]))
-              src = SR_AI;
-      tier[i] = (char)search_tier(out[i].name, out[i].metaLine, S.askedQ, src);
-    }
-    Item *by = calloc(SMAX, sizeof(Item));
+    unsigned char tier[SMAX];
+    for (int i = 0; i < n; i++)
+      tier[i] = (unsigned char)search_tier(found[i].name, found[i].metaLine, S.askedQ, src[i]);
     int m = 0;
-    for (int t = 0; t < 5 && by; t++)
+    for (int t = 0; t < SR_TIERS; t++)
       for (int i = 0; i < n; i++)
         if (tier[i] == t)
-          by[m++] = out[i];
-    if (by) {
-      free(out);
-      out = by;
-    }
+          out[m++] = found[i];
   }
+  free(found);
   if (strcmp(S.askedQ, S.q)) {
     int k = 0;
     for (int i = 0; i < n; i++)
@@ -680,17 +674,6 @@ static void page_more(void) {
       sb_catalog_page(&S.defs[c], S.pg[c].got, on_page,
                       (void *)(uintptr_t)(((uintptr_t)(S.tok & 0x7ffffff) << 5) | (uintptr_t)c));
     }
-}
-static void urlenc(const char *s, char *out, size_t cap) {
-  size_t o = 0;
-  for (; *s && o + 4 < cap; s++) {
-    unsigned char c = *s;
-    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.')
-      out[o++] = c;
-    else
-      o += snprintf(out + o, cap - o, "%%%02X", c);
-  }
-  out[o] = 0;
 }
 static void live(void) {
   char q[QCAP];

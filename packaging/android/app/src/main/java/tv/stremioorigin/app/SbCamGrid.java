@@ -49,7 +49,6 @@ public final class SbCamGrid {
         };
         b.addView(holder, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         holder.setVisibility(View.GONE);
-        ui.post(tick);
     }
     static void release() { ui.removeCallbacksAndMessages(null); for (int i = 0; i < MAX; i++) if (cells[i] != null && cells[i].player != null) { cells[i].player.release(); cells[i].player = null; } }
 
@@ -92,12 +91,13 @@ public final class SbCamGrid {
             MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url)).build();
             k.player.setMediaSource(new RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(10000).createMediaSource(item));
             k.player.prepare(); k.player.setPlayWhenReady(true);
-            refresh();
+            ui.removeCallbacks(tick); ui.post(tick);
         });
     }
     /* every cell is let go: the connections and the decoders (the viewer and the rest of the app need them) */
     public static void unloadAll() {
         ui.post(() -> {
+            ui.removeCallbacks(tick);
             for (int i = 0; i < MAX; i++) {
                 Cell k = cells[i]; if (k == null) continue;
                 if (k.player != null) { k.player.stop(); k.player.clearMediaItems(); k.player.release(); k.player = null; }
@@ -112,6 +112,7 @@ public final class SbCamGrid {
     }
     public static void poll(double[] out) { synchronized (SbCamGrid.class) { System.arraycopy(snap, 0, out, 0, snap.length); } }
 
+    /* the snapshot's clock: only while the grid is up */
     static final Runnable tick = new Runnable() { @Override public void run() { refresh(); ui.postDelayed(this, 100); } };
     static void refresh() {
         synchronized (SbCamGrid.class) {

@@ -48,7 +48,7 @@ static struct {
   PDev online[NMAX];
   int nonline;
   double nextInbox, nextPoll;
-  int busyInbox, busyPoll, fails;
+  int busyInbox, busyPoll, inboxFails, pollFails;
   long lastInv; /* the last invite shown (or answered) */
   struct {
     int show;
@@ -112,6 +112,10 @@ static int ident(void) {
     uid = sb_user_email();
   if (!uid || !*uid)
     return 0;
+  static char made[160]; /* (asked every frame: made once per account) */
+  if (Pt.acct[0] && !strncmp(uid, made, sizeof made - 1))
+    return 1;
+  snprintf(made, sizeof made, "%s", uid);
   char in[200];
   snprintf(in, sizeof in, "origin-party-v1|%s", uid);
   uint8_t h[32];
@@ -215,14 +219,20 @@ static void chat_add(const char *who, const char *text, int mine) {
 }
 
 /* ---- leaving, the room's people ---- */
-static void drop(const char *why) {
-  close_side();
+/* nothing of the last party carries over: an answer still on its way is another generation's (it is dropped, so it
+   cannot be the one to say that the poll is free again) */
+static void party_clear(void) {
+  Pt.gen++;
+  Pt.busyPoll = Pt.pollFails = 0;
   Pt.nchat = 0;
   Pt.draft[0] = 0;
+  Pt.pending = Pt.base = Pt.announce = 0;
+}
+static void drop(const char *why) {
+  close_side();
+  party_clear();
   Pt.in = 0;
-  Pt.gen++;
   Pt.code[0] = 0;
-  Pt.pending = Pt.base = 0;
   Pt.nmem = 0;
   Pt.roomOk = 0;
   if (why && *why)
@@ -331,11 +341,11 @@ static void on_poll(int status, const unsigned char *body, size_t len, void *ud)
     return;
   }
   if (status != 200) {
-    if (++Pt.fails > 20)
+    if (++Pt.pollFails > 20)
       drop(T("Lost the watch party"));
     return;
   }
-  Pt.fails = 0;
+  Pt.pollFails = 0;
   cJSON *j = net_json(body);
   if (!j)
     return;
@@ -526,13 +536,9 @@ static void on_joined(int status, const unsigned char *body, size_t len, void *u
 static void join(const char *code) {
   if (Pt.in)
     party_leave();
-  Pt.gen++;
+  party_clear();
   Pt.in = 1;
-  Pt.fails = 0;
   Pt.seq = 0;
-  Pt.base = Pt.pending = Pt.announce = 0;
-  Pt.nchat = 0;
-  Pt.draft[0] = 0;
   Pt.nextPoll = app_now() + 1;
   snprintf(Pt.code, sizeof Pt.code, "%s", code);
   char path[64];
@@ -555,9 +561,6 @@ static void on_created(int status, const unsigned char *body, size_t len, void *
     return;
   }
   Pt.in = 1;
-  Pt.fails = 0;
-  Pt.nchat = 0;
-  Pt.draft[0] = 0;
   Pt.seq = (long)jnum(j, "seq", 0);
   snprintf(Pt.code, sizeof Pt.code, "%s", code);
   members_read(cJSON_GetObjectItemCaseSensitive(j, "members"));
@@ -578,7 +581,7 @@ static void start(void) {
   if (Pt.in || Pt.creating)
     return;
   Pt.creating = 1;
-  Pt.gen++;
+  party_clear();
   cJSON *b = cJSON_CreateObject();
   PMedia mine;
   if (local_media(&mine))
@@ -617,10 +620,10 @@ static void on_inbox(int status, const unsigned char *body, size_t len, void *ud
   (void)ud;
   Pt.busyInbox = 0;
   if (status != 200) {
-    Pt.fails++;
+    Pt.inboxFails++;
     return;
   }
-  Pt.fails = 0;
+  Pt.inboxFails = 0;
   cJSON *j = net_json(body);
   if (!j)
     return;
@@ -633,7 +636,8 @@ static void on_inbox(int status, const unsigned char *body, size_t len, void *ud
     jstr(x, "name", Pt.online[Pt.nonline].name, sizeof Pt.online[0].name);
     Pt.nonline++;
   }
-  cJSON_ArrayForEach(x, (enabled() ? cJSON_GetObjectItemCaseSensitive(j, "invites") : NULL)) { /* invites off: no cards */
+  const cJSON *invites = enabled() ? cJSON_GetObjectItemCaseSensitive(j, "invites") : NULL; /* invites off: no cards */
+  cJSON_ArrayForEach(x, invites) {
     long id = (long)jnum(x, "id", 0);
     char code[16];
     jstr(x, "code", code, sizeof code);
@@ -668,7 +672,7 @@ void party_tick(void) {
     Pt.lastInv = Pt.inv.id;
   }
   /* the inbox: every few seconds (this is also how the other devices see this one online), slower after failures */
-  double every = Pt.fails > 3 ? 60 : Pt.in ? 10 : 5;
+  double every = Pt.inboxFails > 3 ? 60 : 10;
   if (!Pt.busyInbox && now >= Pt.nextInbox && !app_away()) {
     Pt.nextInbox = now + every;
     Pt.busyInbox = 1;

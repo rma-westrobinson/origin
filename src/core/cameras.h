@@ -22,4 +22,9 @@ void cam_save_failed_clear(void);
 int cam_url(const Camera *c, char *out, size_t cap);
 /* the address as shown on the TV and in lists: no user, no password */
 void cam_shown(const Camera *c, char *out, size_t cap);
+/* the camera's sound (Settings > Cameras), the same in the corner and full screen */
+int cam_sound_on(void);
+int cam_level(void); /* 0-100, 0 when its sound is off */
+void cam_level_step(int d); /* louder (which also turns it on) or quieter */
+void cam_sound_toggle(void);
 #endif

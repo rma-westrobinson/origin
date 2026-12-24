@@ -292,13 +292,6 @@ static struct {
 } V;
 static Screen viewScr;
 static int viewHm; /* the player had a stream last frame (each load starts at full volume: the camera's level is set again) */
-/* the camera's sound in the viewer: the same level as in the corner (Settings > Cameras), 0 when its sound is off */
-static int view_level(void) {
-  if (!strcmp(store_get("camSound", "true"), "false"))
-    return 0;
-  int v = atoi(store_get("camVol", "100"));
-  return v < 0 ? 0 : v > 100 ? 100 : v;
-}
 static void view_load(void) {
   V.err[0] = 0;
   V.at = app_now();
@@ -411,21 +404,14 @@ static int view_key(int k) {
     return 1;
   }
   if (k == K_UP || k == K_DOWN || k == K_FF || k == K_REW || k == K_YELLOW) { /* the camera's sound: louder, quieter, on/off */
-    int v = atoi(store_get("camVol", "100")), d = k == K_UP || k == K_FF ? 10 : k == K_DOWN || k == K_REW ? -10 : 0;
-    if (!d) {
-      store_set("camSound", view_level() ? "false" : "true");
-    } else {
-      v = v + d < 0 ? 0 : v + d > 100 ? 100 : v + d;
-      char b[8];
-      snprintf(b, sizeof b, "%d", v);
-      store_set("camVol", b);
-      if (d > 0)
-        store_set("camSound", "true");
-    }
+    if (k == K_YELLOW)
+      cam_sound_toggle();
+    else
+      cam_level_step(k == K_UP || k == K_FF ? 10 : -10);
     if (V.camvid)
       campip_aud_apply(); /* the camera player's level (and the film ducks under it) */
     else
-      video_set_volume(view_level(), 0);
+      video_set_volume(cam_level(), 0);
     V.soundAt = V.hintAt = app_now();
     return 1;
   }
@@ -463,7 +449,7 @@ static void view_tick(float dt) {
   video_pump();
   int hm = video_has_media();
   if (hm && !viewHm)
-    video_set_volume(view_level(), 0);
+    video_set_volume(cam_level(), 0);
   viewHm = hm;
   VidState s = video_state();
   if (s == VID_ERROR && !V.err[0]) {
@@ -536,8 +522,8 @@ static void view_draw(void) {
     gfx_opacity_pop();
     if (app_now() - V.soundAt < 1.6) {
       char b[64];
-      if (view_level() > 0)
-        snprintf(b, sizeof b, "%s %d%%", T("Camera sound"), view_level());
+      if (cam_level() > 0)
+        snprintf(b, sizeof b, "%s %d%%", T("Camera sound"), cam_level());
       else
         snprintf(b, sizeof b, "%s", T("Camera sound off"));
       float pw = text_width(b, 28, 700, 0) + 48;

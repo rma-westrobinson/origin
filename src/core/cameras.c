@@ -3,6 +3,7 @@
 #include "core/store.h"
 #include "cJSON.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -149,4 +150,25 @@ void cam_shown(const Camera *c, char *out, size_t cap) {
   if (at && (!slash || at < slash))
     a = at + 1;
   snprintf(out, cap, "%s", a);
+}
+
+int cam_sound_on(void) {
+  return strcmp(store_get("camSound", "true"), "false") != 0;
+}
+static int vol(int d) {
+  int v = atoi(store_get("camVol", "100")) + d;
+  return v < 0 ? 0 : v > 100 ? 100 : v;
+}
+int cam_level(void) {
+  return cam_sound_on() ? vol(0) : 0;
+}
+void cam_level_step(int d) {
+  char b[8];
+  snprintf(b, sizeof b, "%d", vol(d));
+  store_set("camVol", b);
+  if (d > 0)
+    store_set("camSound", "true");
+}
+void cam_sound_toggle(void) {
+  store_set("camSound", cam_sound_on() ? "false" : "true");
 }
