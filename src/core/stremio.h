@@ -27,8 +27,8 @@ typedef struct {
 /* url: the first page as asked (also the cache's name); path: the address before the extra part, extra: what the
    first page is asked with (a required property's first option, or none), skip: the catalog takes "skip" (pages) */
 typedef struct {
-  char title[96], type[16], url[ADDON_URL_MAX + 256], key[48], path[ADDON_URL_MAX], extra[200];
-  int skip, noAnime;
+  char title[96], type[16], url[ADDON_URL_MAX + 256], key[48], path[ADDON_URL_MAX], extra[300];
+  int skip, noAnime, ai; /* ai: a search that understands descriptions, not only titles (sb_search_defs) */
 } CatalogDef;
 
 int sb_init(void);
@@ -74,12 +74,13 @@ void sb_catalog_url(const char *url, const char *type, int n, void (*cb)(ItemLis
                     void *ud);
 void sb_catalog_url_no_anime(const char *url, const char *type, int n, void (*cb)(ItemList *, int, void *), void *ud);
 /* a search's catalog: never cached on disk; bg: on the previews' lane; returns the request's id */
-unsigned sb_search_catalog(const char *url, const char *type, int n, int bg,
+unsigned sb_search_catalog(const char *url, const char *type, int n, int bg, int timeoutMs,
                            void (*cb)(ItemList *list, int cached, void *ud), void *ud);
 /* the next page of a catalog that pages: everything from item `skip` on (never cached). list NULL: the request failed
    (it can be asked again); list->n 0: the end. more: the answer's hasMore (1 / 0), -1 when it did not say */
 void sb_catalog_page(const CatalogDef *def, int skip, void (*cb)(ItemList *list, int more, void *ud), void *ud);
-/* every installed catalog that searches (its other properties optional), asked for q; 0 when none (Cinemeta's then) */
+/* Cinemeta's films and series, then every installed catalog that searches (its other properties optional), asked for q
+ */
 int sb_source_def(const char *addonId, const char *base, const char *type, const char *catalog, const char *genre,
                   const char *title, CatalogDef *d);
 int sb_name_defs(const char *title, CatalogDef *out, int max);

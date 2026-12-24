@@ -950,10 +950,10 @@ void sb_catalog_url_no_anime(const char *url, const char *type, int n, void (*cb
   catalog_url(url, type, n, 1, cb, ud);
 }
 /* a search's catalog: no disk copy read or written (one-off queries; Search keeps its own in memory), asked on the
-   quick lane or (bg) the previews' lane, which sits idle while Search is up; 10 s at most. The request's id, for
+   quick lane or (bg) the previews' lane, which sits idle while Search is up; timeoutMs at most. The request's id, for
    net_cancel */
-unsigned sb_search_catalog(const char *url, const char *type, int n, int bg, void (*cb)(ItemList *, int, void *),
-                           void *ud) {
+unsigned sb_search_catalog(const char *url, const char *type, int n, int bg, int timeoutMs,
+                           void (*cb)(ItemList *, int, void *), void *ud) {
   CatReq *r = calloc(1, sizeof *r);
   copy_str(r->url, sizeof r->url, url);
   copy_str(r->type, sizeof r->type, type);
@@ -961,7 +961,7 @@ unsigned sb_search_catalog(const char *url, const char *type, int n, int bg, voi
   r->nocache = 1;
   r->cb = cb;
   r->ud = ud;
-  return bg ? net_get_bg(url, 10000, on_catalog, r) : net_get_timeout(url, 10000, on_catalog, r);
+  return bg ? net_get_bg(url, timeoutMs, on_catalog, r) : net_get_timeout(url, timeoutMs, on_catalog, r);
 }
 void sb_catalog(const CatalogDef *d, void (*cb)(ItemList *, int, void *), void *ud) {
   catalog_url(d->url, d->type, 16, d->noAnime, cb, ud);
@@ -1003,13 +1003,36 @@ void sb_catalog_page(const CatalogDef *d, int skip, void (*cb)(ItemList *, int, 
   r->ud = ud;
   net_get(url, on_page, r);
 }
-/* every catalog that takes a search (and needs nothing else), in addon order */
+/* an addon whose search takes a description ("a film where he dodges bullets"): its manifest says so */
+static int addon_ai(const cJSON *ad) {
+  static const char *const W[] = { "scoutsearch", "aisearch", "ai search", "natural-language", "natural language" };
+  const cJSON *m = js_obj(ad, "manifest");
+  const char *f[3] = { js_str(m, "id", ""), js_str(m, "name", ""), js_str(m, "description", "") };
+  for (int i = 0; i < 3; i++)
+    for (size_t k = 0; k < sizeof W / sizeof *W; k++) {
+      size_t L = strlen(W[k]);
+      for (const char *p = f[i]; *p; p++)
+        if (!strncasecmp(p, W[k], L))
+          return 1;
+    }
+  return 0;
+}
+/* Cinemeta's films and series whatever the account holds (its Cinemeta may have had its search taken out, and another
+   addon that searches does not have to know films), then every catalog that takes a search (and needs nothing else), in
+   addon order */
 int sb_search_defs(const char *q, CatalogDef *out, int max) {
   int n = 0;
+  static const char *const CT[2] = { "movie", "series" };
+  for (int i = 0; i < 2 && n < max; i++) {
+    char path[80], ex[300] = "";
+    snprintf(path, sizeof path, CINEMETA "/catalog/%s/top", CT[i]);
+    addon_extra_add(ex, sizeof ex, "search", q);
+    def_set(&out[n++], "Cinemeta", CT[i], path, ex, 0, "");
+  }
   cJSON *a = sb_addons();
   const cJSON *ad;
   if (!a)
-    return 0;
+    return n;
   static const char *const SN[1] = { "search" };
   cJSON_ArrayForEach(ad, a) {
     if (!sb_addon_on(ad))
@@ -1027,8 +1050,11 @@ int sb_search_defs(const char *q, CatalogDef *out, int max) {
         addon_urlenc(cid, ie, sizeof ie);
         snprintf(t, sizeof t, "/catalog/%s/%s", te, ie);
         addon_join(path, sizeof path, base, t);
+        if (!strcmp(path, out[0].path) || (n > 1 && !strcmp(path, out[1].path)))
+          continue; /* Cinemeta's own, asked already */
         addon_extra_add(ex, sizeof ex, "search", q);
-        def_set(&out[n++], js_str(cat, "name", ""), ctype, path, ex, 0, "");
+        def_set(&out[n], js_str(cat, "name", ""), ctype, path, ex, addon_cat_extra(cat, "skip", NULL, NULL, NULL), "");
+        out[n++].ai = addon_ai(ad);
       }
   }
   return n;
@@ -2034,7 +2060,8 @@ static int ordered_idx(const cJSON *videos, int *out, int max) {
   cJSON_ArrayForEach(v, videos) {
     if (n >= max || n >= 1024)
       break;
-    const cJSON *se = cJSON_GetObjectItemCaseSensitive(v, "season"), *ep = cJSON_GetObjectItemCaseSensitive(v, "episode");
+    const cJSON *se = cJSON_GetObjectItemCaseSensitive(v, "season"),
+                *ep = cJSON_GetObjectItemCaseSensitive(v, "episode");
     int both = cJSON_IsNumber(se) && cJSON_IsNumber(ep);
     tmp[n][0] = both ? se->valuedouble : -1e18;
     tmp[n][1] = both ? ep->valuedouble : -1e18;
@@ -2482,7 +2509,8 @@ static void pull_guard(const cJSON *loc, cJSON *inc) {
   const cJSON *ls = js_obj(loc, "state");
   cJSON *is = cJSON_GetObjectItemCaseSensitive(inc, "state");
   if (!ls || !is || js_num(is, "timeOffset", 0) != 0 || js_num(ls, "timeOffset", 0) <= 0 ||
-      tms(cJSON_GetObjectItemCaseSensitive(ls, "lastWatched")) <= tms(cJSON_GetObjectItemCaseSensitive(is, "lastWatched")))
+      tms(cJSON_GetObjectItemCaseSensitive(ls, "lastWatched")) <=
+          tms(cJSON_GetObjectItemCaseSensitive(is, "lastWatched")))
     return;
   /* the watched bitfields first (from the incoming copy's own state, before the progress fields move) */
   const char *lw = js_str(ls, "watched", ""), *iw = js_str(is, "watched", "");
@@ -2658,9 +2686,9 @@ static void on_pull_meta(int st, const unsigned char *b, size_t n, void *ud) {
     if (!id || !strcmp(js_str(it, "type", ""), "other"))
       continue;
     const cJSON *rm = cJSON_GetObjectItemCaseSensitive(remote, id);
-    int go = rm ? tms(cJSON_GetObjectItemCaseSensitive(it, "_mtime")) > rm->valuedouble &&
-                      !account_wins(it, rm->valuedouble)
-                : (!js_bool(it, "removed", 0) || js_bool(it, "temp", 0));
+    int go =
+        rm ? tms(cJSON_GetObjectItemCaseSensitive(it, "_mtime")) > rm->valuedouble && !account_wins(it, rm->valuedouble)
+           : (!js_bool(it, "removed", 0) || js_bool(it, "temp", 0));
     if (go && np < 100) {
       cJSON *cp = cJSON_Duplicate(it, 1);
       cJSON_DeleteItemFromObjectCaseSensitive(cp, "_unpushed");
@@ -3323,7 +3351,7 @@ static void on_sug(int st, const unsigned char *b, size_t n, void *ud) {
         continue;
       const char *type = (!strcmp(qid, "tvSeries") || !strcmp(qid, "tvMiniSeries")) ? "series"
                          : (!strcmp(qid, "movie") || !strcmp(qid, "tvMovie") || !strcmp(qid, "tvSpecial") ||
-                            !strcmp(qid, "short") || !strcmp(qid, "video"))
+                            !strcmp(qid, "short") || !strcmp(qid, "video") || !strcmp(qid, "tvShort"))
                              ? "movie"
                              : NULL;
       if (!type)

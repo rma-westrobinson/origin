@@ -1,7 +1,9 @@
 /* Search: our own keyboard on the left (no system keyboard over the app), suggestions under
    it, a small results grid on the right. Results follow the typing: IMDb's suggestions first
-   (its first answer is nearly always the one meant), then every installed catalog that searches (Cinemeta's films and
-   series when none does), each answering on its own time. */
+   (its first answer is nearly always the one meant), then Cinemeta's films and series
+   and every installed catalog that searches, each answering on its own time. An addon that understands descriptions
+   (CatalogDef.ai) is asked last, once the typing rests: it is slow and its answers are counted. The order is by how
+   well a title fits what was typed (core/searchrank.c). */
 #include "screens/search.h"
 #include "core/keys.h"
 #include "core/i18n.h"
@@ -20,13 +22,18 @@
 #include "core/net.h"
 #include "platform/plat.h"
 #include "core/form.h"
+#include "core/searchrank.h"
 
 #define SKEYS SEARCH_KEYS
 #define NK SEARCH_NK
-#define SMAX 60 /* results kept: 15 rows of four. Appended pages stop here (an Item is ~3 KB, its poster address 0.5 KB) */
-#define SMEMMAX 24 /* what the in-memory search cache keeps of a query (its first pages): unchanged from before paging */
+#define SMAX \
+  60 /* results kept: 15 rows of four. Appended pages stop here (an Item is ~3 KB, its poster address 0.5 KB) */
+#define SMEMMAX \
+  24 /* what the in-memory search cache keeps of a query (its first pages): unchanged from before paging */
 #define SPAGE 10 /* a catalog's page: fewer than this and it has no more (when it does not say hasMore) */
-#define NCAT 16
+#define NCAT 24
+#define QMAX 80 /* bytes typed at most (the phone's page sends no more) */
+#define QCAP (QMAX + 8)
 #define SGC 4
 #define SROWH 456.0f /* the scroll step per row (the web's; its rows lie 420 apart) */
 #define SPITCH 420.0f /* a poster (354) and the space under it (66) */
@@ -37,7 +44,7 @@
 static struct {
   int zone; /* 0 kb, 1 sug, 2 res */
   int kr, kc, si, ri;
-  char q[48];
+  char q[QCAP];
   unsigned tok;
   int built;
   ItemList items;
@@ -49,10 +56,9 @@ static struct {
   struct {
     int got, n0, busy, done; /* raw items received (the next skip), kept in the first page, page out, no more */
   } pg[NCAT];
-  int keepFocus; /* a page was just appended: the focused poster keeps its place whatever the order */
   int topDone, ncat, catDone[NCAT], topFail, catFail[NCAT], allFailed;
-  double liveAt, catAt;
-  int livePending, catPending;
+  double liveAt, catAt, aiAt;
+  int livePending, catPending, aiPending;
   Tween kfx, kfy, kfw, caretX;
   double caretAt;
   int caretSeen; /* (the text cursor's glide and breath) */
@@ -71,7 +77,7 @@ static struct {
   char pu[SMAX][512]; /* each result's poster address, resolved when the results change */
   unsigned reqSug,
       reqCat[NCAT]; /* the requests out for the query asked (dropped from their queues when a newer one is asked) */
-  char askedQ[48]; /* the query those answers are for */
+  char askedQ[QCAP]; /* the query those answers are for */
   int catGone; /* its catalogs were asked (until then it is not whole) */
   int tImdb, tFirst, tCats, tSlow, slowC,
       nEmpty; /* for the one line each search leaves in the log (ms after the last key) */
@@ -79,6 +85,7 @@ static struct {
 #define TYPE_PAUSE 0.15 /* IMDb is asked once the typing pauses this long (it answers in ~0.2 s and costs little) */
 #define CAT_PAUSE \
   0.35 /* the catalogs (up to 16 addons) once it pauses this long: not on every letter of a word being typed */
+#define AI_PAUSE 1.2 /* an addon that understands descriptions, once the sentence is finished */
 /* SB_SLOWLOG: how long each part of a search took, counted from the key that made the query */
 static double qAt;
 static int qLogged;
@@ -170,7 +177,7 @@ static void live(void);
 /* ---- the searches of this session, kept in memory: Backspace and a query typed again show their results at once ----
  */
 typedef struct {
-  char q[48];
+  char q[QCAP];
   Item *items;
   int n;
   char sug[6][128];
@@ -194,7 +201,7 @@ static void smem_put(const char *q, const ItemList *l) {
     int mb = plat_mem_total_mb();
     smemN = mb > 0 && mb < 1200 ? 6 : 12;
   } /* about 85 KB each; a Firestick keeps half */
-  char k[48];
+  char k[QCAP];
   q_key(q, k, sizeof k);
   if (!*k || !l->n)
     return;
@@ -219,7 +226,7 @@ static void smem_put(const char *q, const ItemList *l) {
   m->at = app_now();
 }
 static const SMem *smem_get(const char *q) {
-  char k[48];
+  char k[QCAP];
   q_key(q, k, sizeof k);
   if (!*k)
     return NULL;
@@ -290,7 +297,7 @@ static int from_memory(void) {
   for (int c = 0; c < S.ncat; c++)
     itemlist_clear(&S.cat[c]);
   S.ncat = 0;
-  S.livePending = S.catPending = 0;
+  S.livePending = S.catPending = S.aiPending = 0;
   itemlist_clear(&S.items);
   S.items.items = malloc(m->n * sizeof(Item));
   memcpy(S.items.items, m->items, m->n * sizeof(Item));
@@ -313,7 +320,7 @@ static int from_memory(void) {
   return 1;
 }
 static void set_q(const char *q) {
-  snprintf(S.q, sizeof S.q, "%.40s", q);
+  snprintf(S.q, sizeof S.q, "%.*s", QMAX, q);
   qAt = app_now();
   qLogged = 0;
   if (from_memory())
@@ -321,7 +328,7 @@ static void set_q(const char *q) {
   keep_fitting();
   S.liveAt = app_now() + TYPE_PAUSE;
   S.livePending = 1;
-  S.catPending = 0;
+  S.catPending = S.aiPending = 0;
 } /* (live() asks for the catalogs again) */
 /* ---- voice search: the system's speech recognizer answers with text, which becomes the query as if typed ---- */
 static int voiceOn; /* the recognizer is open */
@@ -345,9 +352,9 @@ static void voice_tick(void) {
   voiceOn = 0;
   if (r < 0)
     return; /* cancelled, or nothing heard */
-  size_t n = strlen(t); /* at most 40 bytes, not through the middle of a character */
-  if (n > 40) {
-    n = 40;
+  size_t n = strlen(t); /* at most QMAX bytes, not through the middle of a character */
+  if (n > QMAX) {
+    n = QMAX;
     while (n && ((unsigned char)t[n] & 0xc0) == 0x80)
       n--;
     t[n] = 0;
@@ -358,16 +365,16 @@ static void voice_tick(void) {
   search_now(); /* spoken, so no pause for more letters: asked at once */
 }
 static void type_key(int ki) {
-  char q[64];
+  char q[QCAP];
   snprintf(q, sizeof q, "%s", S.q);
   size_t n = strlen(q);
   if (ki < NK) {
-    if (n < 40) {
+    if (n < QMAX) {
       q[n] = SKEYS[ki];
       q[n + 1] = 0;
     }
   } else if (ki == NK) {
-    if (n && q[n - 1] != ' ') {
+    if (n && n < QMAX && q[n - 1] != ' ') {
       q[n] = ' ';
       q[n + 1] = 0;
     }
@@ -397,11 +404,11 @@ static void text_in(const char *s) {
     kbTyped = 1;
     return;
   }
-  char q[64];
+  char q[QCAP];
   size_t n = strlen(S.q), m = 0;
   while (s[m] && (unsigned char)s[m] >= ' ')
     m++;
-  if (!m || n + m > 40)
+  if (!m || n + m > QMAX)
     return;
   snprintf(q, sizeof q, "%s%.*s", S.q, (int)m, s);
   set_q(q);
@@ -472,6 +479,31 @@ static void merge(void) {
       if (S.pg[c].n0 + k < S.cat[c].n)
         ADD(&S.cat[c].items[S.pg[c].n0 + k]);
 #undef ADD
+  { /* the best fits first; within a tier the order above stays */
+    char tier[SMAX];
+    for (int i = 0; i < n; i++) {
+      int src = SR_ADDON;
+      for (int k = 0; k < S.top.n && src != SR_IMDB; k++)
+        if (same_title(&out[i], &S.top.items[k]))
+          src = SR_IMDB;
+      for (int c = 0; c < S.ncat && src != SR_AI; c++)
+        if (S.defs[c].ai)
+          for (int k = 0; k < S.cat[c].n && src != SR_AI; k++)
+            if (same_title(&out[i], &S.cat[c].items[k]))
+              src = SR_AI;
+      tier[i] = (char)search_tier(out[i].name, out[i].metaLine, S.askedQ, src);
+    }
+    Item *by = calloc(SMAX, sizeof(Item));
+    int m = 0;
+    for (int t = 0; t < 5 && by; t++)
+      for (int i = 0; i < n; i++)
+        if (tier[i] == t)
+          by[m++] = out[i];
+    if (by) {
+      free(out);
+      out = by;
+    }
+  }
   if (strcmp(S.askedQ, S.q)) {
     int k = 0;
     for (int i = 0; i < n; i++)
@@ -479,8 +511,8 @@ static void merge(void) {
         out[k++] = out[i];
     n = k;
   } /* typed on since: what still fits */
-  int fAt = -1; /* a page was appended: the focused poster is found again by its id */
-  if (S.keepFocus && S.zone == 2 && S.ri < S.items.n)
+  int fAt = -1; /* a page was appended or a later answer came: the focused poster is found again by its id */
+  if (S.zone == 2 && S.ri < S.items.n)
     for (int i = 0; i < n; i++)
       if (!strcmp(out[i].id, S.items.items[S.ri].id)) {
         fAt = i;
@@ -593,7 +625,7 @@ static void on_cat(ItemList *l, int cached, void *ud) {
   S.pg[c].got = l->n;
   S.pg[c].n0 = l->n;
   S.pg[c].busy = 0;
-  S.pg[c].done = S.catFail[c] || l->n < SPAGE; /* a short first page: nothing more to ask */
+  S.pg[c].done = S.catFail[c] || !S.defs[c].skip || l->n < SPAGE; /* no pages, or a short first one: nothing more */
   free(l);
   S.catDone[c] = 1;
   merge();
@@ -625,9 +657,7 @@ static void on_page(ItemList *l, int more, void *ud) {
   S.pg[c].done = more == 0 || (more < 0 && l->n < SPAGE);
   SSTAT("catalog %d page: %d more titles (%d so far)", c, l->n, S.pg[c].got);
   itemlist_free(l);
-  S.keepFocus = 1;
   merge();
-  S.keepFocus = 0;
 }
 /* the focus is in the last two rows: ask each catalog that has more for its next page (once each, all out together) */
 static void page_more(void) {
@@ -663,7 +693,7 @@ static void urlenc(const char *s, char *out, size_t cap) {
   out[o] = 0;
 }
 static void live(void) {
-  char q[48];
+  char q[QCAP];
   snprintf(q, sizeof q, "%s", S.q);
   char *e = q + strlen(q);
   while (e > q && e[-1] == ' ')
@@ -686,6 +716,7 @@ static void live(void) {
     itemlist_clear(&S.cat[c]);
   }
   S.ncat = 0;
+  S.aiPending = 0;
   memset(S.pg, 0, sizeof S.pg); /* a new query: pagination starts over */
   S.drawn = 1;
   itemlist_clear(&S.top); /* the last query's IMDb titles must not sit ahead of the new results */
@@ -704,8 +735,11 @@ static void live(void) {
   S.catAt = qAt + CAT_PAUSE;
   S.catPending = 1; /* (cat_go at once when the query came whole: a suggestion, the phone, Enter) */
 }
+static void *cat_ud(int c) { /* what on_cat and on_page read: the query's token, the catalog's place */
+  return (void *)(uintptr_t)(((uintptr_t)(S.tok & 0x7ffffff) << 5) | (uintptr_t)c);
+}
 static void cat_go(void) {
-  char q[48];
+  char q[QCAP];
   snprintf(q, sizeof q, "%s", S.askedQ);
   char *e = q + strlen(q);
   while (e > q && e[-1] == ' ')
@@ -713,21 +747,8 @@ static void cat_go(void) {
   const char *p = q;
   while (*p == ' ')
     p++;
-  CatalogDef defs[NCAT];
+  static CatalogDef defs[NCAT]; /* (over 100 KB: not on the stack) */
   int n = sb_search_defs(p, defs, NCAT);
-  if (!n) {
-    char enc[200];
-    urlenc(p, enc, sizeof enc);
-    const char *ty[2] = { "movie", "series" }; /* no installed catalog searches: Cinemeta's */
-    for (int i = 0; i < 2; i++) {
-      memset(&defs[n], 0, sizeof defs[n]);
-      snprintf(defs[n].type, sizeof defs[n].type, "%s", ty[i]);
-      snprintf(defs[n].url, sizeof defs[n].url, CINEMETA "/catalog/%s/top/search=%s.json", ty[i], enc);
-      snprintf(defs[n].path, sizeof defs[n].path, CINEMETA "/catalog/%s/top", ty[i]);
-      snprintf(defs[n].extra, sizeof defs[n].extra, "search=%s", enc);
-      n++;
-    }
-  }
   for (int c = 0; c < S.ncat; c++)
     itemlist_clear(&S.cat[c]);
   S.ncat = n;
@@ -741,11 +762,34 @@ static void cat_go(void) {
   SSTAT("asked %d catalog(s)", n);
   int mb = plat_mem_total_mb(), two = !(mb > 0 && mb < 1200); /* a small device (Firestick): its previews' lane keeps no
                                                                  connections, so everything stays on the quick one */
-  for (int c = 0; c < n; c++)
-    S.reqCat[c] = sb_search_catalog(
-        defs[c].url, defs[c].type, 20, two && (c & 1), on_cat,
-        (void *)(uintptr_t)(((uintptr_t)(S.tok & 0x7ffffff) << 5) |
-                            (uintptr_t)c)); /* else every other one on the previews' lane: idle on Search */
+  for (int c = 0; c < n; c++) {
+    if (defs[c].ai) {
+      S.aiPending = 1; /* asked in ai_go */
+      continue;
+    }
+    S.reqCat[c] = sb_search_catalog(defs[c].url, defs[c].type, 20, two && (c & 1), 10000, on_cat,
+                                    cat_ud(c)); /* else every other one on the previews' lane: idle on Search */
+  }
+  S.aiAt = qAt + AI_PAUSE;
+}
+/* the addons that understand descriptions. One word that is a title already needs none of them */
+static void ai_go(void) {
+  int known = 0;
+  for (int i = 0; i < S.items.n; i++)
+    known += search_tier(S.items.items[i].name, NULL, S.askedQ, SR_ADDON) < 2;
+  int skip = known && search_words(S.askedQ) < 2;
+  for (int c = 0; c < S.ncat; c++) {
+    if (!S.defs[c].ai)
+      continue;
+    if (skip) {
+      S.catDone[c] = 1;
+      S.pg[c].done = 1;
+    } else
+      S.reqCat[c] = sb_search_catalog(S.defs[c].url, S.defs[c].type, 20, 0, 25000, on_cat, cat_ud(c));
+  }
+  fprintf(stderr, "[search] by description: %s\n", skip ? "not needed" : "asked");
+  if (skip)
+    merge();
 }
 static void cat_now(void) {
   if (S.catPending) {
@@ -784,7 +828,7 @@ static void phone_tick(void) {
     S.seq = sq;
     S.phone = 1;
     app_glow_kick();
-    snprintf(S.q, sizeof S.q, "%.40s", t);
+    snprintf(S.q, sizeof S.q, "%.*s", QMAX, t);
     qAt = app_now();
     qLogged = 0;
     S.livePending = 0;
@@ -809,7 +853,7 @@ static void warm_hosts(void) {
   at = app_now();
   net_get_bg("https://v3.sg.media-imdb.com/suggestion/a/a.json", 5000, warm_done,
              NULL); /* (on the previews' lane: never ahead of a query) */
-  CatalogDef d[NCAT];
+  static CatalogDef d[NCAT];
   int n = sb_search_defs("a", d, NCAT);
   char seen[8][128];
   int ns = 0;
@@ -935,7 +979,7 @@ static int key(int k) {
       topnav_focus();
       return 1;
     } else if (k == K_OK) {
-      snprintf(S.q, sizeof S.q, "%.40s", S.sug[S.si]);
+      snprintf(S.q, sizeof S.q, "%.*s", QMAX, S.sug[S.si]);
       qAt = app_now();
       qLogged = 0;
       S.livePending = 0;
@@ -1031,6 +1075,15 @@ static void tick(float dt) {
     S.catPending = 0;
     cat_go();
   }
+  if (S.aiPending && !S.catPending && app_now() >= S.aiAt) {
+    int out = !S.topDone; /* the quick answers first (they tell whether it is needed), 3 s at most */
+    for (int c = 0; c < 2 && c < S.ncat; c++)
+      out |= !S.catDone[c];
+    if (!out || app_now() >= S.aiAt + 3) {
+      S.aiPending = 0;
+      ai_go();
+    }
+  }
   phone_tick();
   voice_tick();
   page_more();
@@ -1057,6 +1110,21 @@ static void tick(float dt) {
     ring_to(&S.ring, gx, gy, 0);
   } else
     ring_hide(&S.ring);
+}
+/* a description typed (three words or more, and no title has them): 1 its addons are still at it, 2 they failed */
+static int ai_state(void) {
+  if (search_words(S.askedQ) < 3 || strcmp(S.askedQ, S.q))
+    return 0;
+  if (S.items.n && search_tier(S.items.items[0].name, S.items.items[0].metaLine, S.askedQ, SR_ADDON) < 2)
+    return 0;
+  int n = 0, busy = S.aiPending, bad = 0;
+  for (int c = 0; c < S.ncat; c++)
+    if (S.defs[c].ai) {
+      n++;
+      busy |= !S.catDone[c];
+      bad += S.catFail[c];
+    }
+  return !n ? 0 : busy ? 1 : bad == n ? 2 : 0;
 }
 static void ptr_off(void) {
   topnav_leave();
@@ -1091,7 +1159,10 @@ static void res_focus(int i, int b) {
 /* The small dark pill on a result's poster that says what kind it is (drawn by the app from the result's type;
    other types get none). Drawn inside the card's lift, so the focused card's growth carries it. */
 void search_type_badge(const char *type, float x, float y, float h, int px) {
-  const char *lb = !strcmp(type, "movie") ? "Movie" : !strcmp(type, "series") ? "TV" : !strcmp(type, "youtube") ? "YouTube" : NULL;
+  const char *lb = !strcmp(type, "movie")     ? "Movie"
+                   : !strcmp(type, "series")  ? "TV"
+                   : !strcmp(type, "youtube") ? "YouTube"
+                                              : NULL;
   if (!lb)
     return;
   float w = text_width(lb, px, 700, 0) + px * 1.4f;
@@ -1105,16 +1176,22 @@ static void draw(void) {
   gfx_opacity_push(S.in.on ? ia : 1);
   gfx_offset_push(0, S.in.on ? iy : 0); /* the pieces rise in; the grid only fades (its own scroll stays) */
   /* the query box */
-  float qw = 552 - (plat_voice_available() ? SEARCH_MICW + SEARCH_MICGAP : 0); /* the microphone sits right of the box */
-  float qx = rtl ? SB_W - LEFT_X - 552 : LEFT_X, qy = TOP_Y; /* (the keys keep their order in every language: the box is at the left of the panel) */
+  float qw =
+      552 - (plat_voice_available() ? SEARCH_MICW + SEARCH_MICGAP : 0); /* the microphone sits right of the box */
+  float qx = rtl ? SB_W - LEFT_X - 552 : LEFT_X,
+        qy = TOP_Y; /* (the keys keep their order in every language: the box is at the left of the panel) */
   gfx_rrect(qx, qy, qw, 76, 20, WHITE_A(18));
   gfx_ring(qx, qy, qw, 76, 20, 1, WHITE_A(26));
   icon_draw("search_box", rtl ? qx + qw - 24 - 32 : qx + 24, qy + 22, 32, WHITE_A(153));
   float tx = rtl ? qx + qw - 24 - 32 - 16 : qx + 24 + 32 + 16, th = text_line_height(32);
   /* the text cursor: rounded, gliding to where the next letter goes, solid while typing, else a soft slow breath */
   float cw = 0;
+  const char *shown = S.q; /* a long one: its end, where the typing is */
+  if (text_width(shown, 32, 600, 0) > qw - 120)
+    for (shown++; *shown && (((unsigned char)*shown & 0xc0) == 0x80 || text_width(shown, 32, 600, 0) > qw - 120);)
+      shown++;
   if (S.q[0])
-    cw = text_draw(S.q, tx, qy + (76 - th) / 2, 32, 600, WHITE_A(255), 0, qw - 120, rtl ? ALIGN_RIGHT : ALIGN_LEFT);
+    cw = text_draw(shown, tx, qy + (76 - th) / 2, 32, 600, WHITE_A(255), 0, qw - 120, rtl ? ALIGN_RIGHT : ALIGN_LEFT);
   else
     text_draw(T("Search films and series"), rtl ? tx - 14 : tx + 14, qy + (76 - th) / 2, 32, 500, WHITE_A(133), 0,
               qw - 120, rtl ? ALIGN_RIGHT : ALIGN_LEFT);
@@ -1196,10 +1273,10 @@ static void draw(void) {
     gfx_rrect_h(sx + 44, ly, 44, 3, 2, ACC2, col_alpha(ACC2, 0));
     gfx_clip_pop();
   } else if (S.drawn) {
-    static char h[160], hq[48];
+    static char h[200], hq[QCAP];
     static int hn = -1;
     static unsigned hLg; /* the hint line: made when the query, the results or the language change */
-    int hs = S.items.n ? 1 : S.allFailed ? 2 : 0;
+    int ai = ai_state(), hs = ai == 1 ? 3 : ai == 2 ? 4 : S.items.n ? 1 : S.allFailed ? 2 : 0;
     if (hLg != i18n_gen() || hn != hs || strcmp(hq, S.q)) {
       hLg = i18n_gen();
       hn = hs;
@@ -1208,6 +1285,10 @@ static void draw(void) {
         snprintf(h, sizeof h, "%s", T("Type to search films and series"));
       else if (hs == 2)
         snprintf(h, sizeof h, "%s", T("Search is unavailable right now. Try again in a moment"));
+      else if (hs == 3)
+        snprintf(h, sizeof h, "%s", T("Looking for what you described…"));
+      else if (hs == 4)
+        snprintf(h, sizeof h, "%s", T("Search by description isn’t answering right now. Titles still work"));
       else
         snprintf(h, sizeof h, "%s", T1(S.items.n ? "Results for “{q}”" : "No results for “{q}”", "q", S.q));
     }
@@ -1307,7 +1388,7 @@ const ItemList *search_results(void) {
   return &S.items;
 }
 int search_busy(void) {
-  return S.q[0] && (S.livePending || S.catPending || S.loading);
+  return S.q[0] && (S.livePending || S.catPending || S.aiPending || S.loading);
 }
 int search_sug_list(const char **out, int max) {
   int n = 0;
