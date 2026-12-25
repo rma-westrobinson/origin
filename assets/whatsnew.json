@@ -1,10 +1,10 @@
 {
-  "version": "3.1.14",
+  "version": "3.1.15",
   "items": [
     {
       "icon": "lib_series",
-      "title": "More streaming services on Home",
-      "text": "Crave, HBO Max, Apple TV+, Hulu, Peacock and eight more join Netflix, Disney+, Paramount+ and Prime Video."
+      "title": "Trending on 17 streaming services",
+      "text": "What is popular this week on each service, from Netflix and Crave to HBO Max and Apple TV+."
     },
     {
       "icon": "chip_search",

@@ -400,28 +400,49 @@ int sb_pinned_defs(CatalogDef *out, int max) {
   return n;
 }
 #define HOME_ROWS 8
-/* a catalogue of a streaming service, by the name it starts with ("Crave Latest Movies") */
+/* the streaming service a catalogue is of, by the name it starts with ("Crave Trending Movies"): from 1, 0 for none.
+   A service's two spellings share its number */
 static int streaming_row(const char *title) {
-  static const char *const S[] = { "Netflix", "Disney+", "Disney Plus", "Paramount+", "Paramount Plus", "Amazon Prime",
-                                   "Prime Video", "Crave", "HBO", "Apple TV", "Hulu", "Peacock", "STARZ", "Showtime",
-                                   "AMC+", "CBC Gem", "Crunchyroll", "Discovery+", "Citytv+", "Global TV", "BritBox",
-                                   "Tubi", "Pluto TV", "Hayu", "MUBI", "Shudder", "MGM+" };
+  static const struct {
+    const char *name;
+    int id;
+  } S[] = {
+    { "Netflix", 1 },      { "Disney+", 2 },      { "Disney Plus", 2 }, { "Paramount+", 3 }, { "Paramount Plus", 3 },
+    { "Amazon Prime", 4 }, { "Prime Video", 4 },  { "Crave", 5 },       { "HBO", 6 },        { "Apple TV", 7 },
+    { "Hulu", 8 },         { "Peacock", 9 },      { "STARZ", 10 },      { "Showtime", 11 },  { "AMC+", 12 },
+    { "CBC Gem", 13 },     { "Crunchyroll", 14 }, { "Discovery+", 15 }, { "Citytv+", 16 },   { "Global TV", 17 },
+    { "BritBox", 18 },     { "Tubi", 19 },        { "Pluto TV", 20 },   { "Hayu", 21 },      { "MUBI", 22 },
+    { "Shudder", 23 },     { "MGM+", 24 }
+  };
   for (size_t i = 0; i < sizeof S / sizeof *S; i++) {
-    size_t l = strlen(S[i]);
-    if (!strncasecmp(title, S[i], l) && !isalnum((unsigned char)title[l]))
-      return 1;
+    size_t l = strlen(S[i].name);
+    if (!strncasecmp(title, S[i].name, l) && !isalnum((unsigned char)title[l]))
+      return S[i].id;
   }
   return 0;
 }
-/* Home: the addons' first catalogues, then every streaming service's among the rest, wherever its addon stands */
+/* the service's trending row of the same type among all the rows, -1 for none */
+static int trending_row(const CatalogDef *d, int n, int row) {
+  int sv = streaming_row(d[row].title);
+  for (int i = 0; sv && i < n; i++)
+    if (strstr(d[i].title, "Trending") && streaming_row(d[i].title) == sv && !strcmp(d[i].type, d[row].type))
+      return i;
+  return -1;
+}
+/* Home: the addons' first catalogues, then every streaming service's among the rest, wherever its addon stands. A
+   service with a trending row shows that one alone, in the place of the first of its rows */
 int sb_home_defs(CatalogDef *out, int max) {
-  int n = board_defs(out, max < HOME_ROWS ? max : HOME_ROWS, 0);
-  if (n == HOME_ROWS && max > n) {
-    static CatalogDef rest[96]; /* (the main thread only; too big for a stack) */
-    int m = board_defs(rest, (int)(sizeof rest / sizeof *rest), HOME_ROWS);
-    for (int i = 0; i < m && n < max; i++)
-      if (streaming_row(rest[i].title))
-        out[n++] = rest[i];
+  static CatalogDef all[192]; /* (the main thread only; too big for a stack) */
+  static unsigned char used[192];
+  int n = 0, m = board_defs(all, (int)(sizeof all / sizeof *all), 0);
+  memset(used, 0, sizeof used);
+  for (int i = 0; i < m && n < max; i++) {
+    if (i >= HOME_ROWS && !streaming_row(all[i].title))
+      continue;
+    int t = trending_row(all, m, i), r = t < 0 ? i : t;
+    if (!used[r])
+      out[n++] = all[r];
+    used[r] = 1;
   }
   if (!n) {
     const char *defs[4][4] = { { "Popular · Movies", "movie", CINEMETA "/catalog/movie/top", "cin_m_top" },
