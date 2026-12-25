@@ -351,7 +351,10 @@ static int board_defs(CatalogDef *out, int max, int from) {
           CatalogDef *d = &out[n++];
           const char *nm = js_str(cat, "name", "");
           char title[96], key[48], path[ADDON_URL_MAX], te[96], ie[300], t[420];
-          snprintf(title, sizeof title, "%s%s%s", nm, *nm ? " · " : "", type_label(ctype));
+          const char *tl = type_label(ctype); /* (left out where the name ends with it: "Crave Latest Movies") */
+          size_t nl = strlen(nm), ll = strlen(tl);
+          int said = nl > ll && !strcasecmp(nm + nl - ll, tl);
+          snprintf(title, sizeof title, "%s%s%s", nm, *nm && !said ? " · " : "", said ? "" : tl);
           snprintf(key, sizeof key, "a%d_%d", ai, ci);
           addon_urlenc(ctype, te, sizeof te);
           addon_urlenc(cid, ie, sizeof ie);
@@ -397,8 +400,29 @@ int sb_pinned_defs(CatalogDef *out, int max) {
   return n;
 }
 #define HOME_ROWS 8
+/* a catalogue of a streaming service, by the name it starts with ("Crave Latest Movies") */
+static int streaming_row(const char *title) {
+  static const char *const S[] = { "Netflix", "Disney+", "Disney Plus", "Paramount+", "Paramount Plus", "Amazon Prime",
+                                   "Prime Video", "Crave", "HBO", "Apple TV", "Hulu", "Peacock", "STARZ", "Showtime",
+                                   "AMC+", "CBC Gem", "Crunchyroll", "Discovery+", "Citytv+", "Global TV", "BritBox",
+                                   "Tubi", "Pluto TV", "Hayu", "MUBI", "Shudder", "MGM+" };
+  for (size_t i = 0; i < sizeof S / sizeof *S; i++) {
+    size_t l = strlen(S[i]);
+    if (!strncasecmp(title, S[i], l) && !isalnum((unsigned char)title[l]))
+      return 1;
+  }
+  return 0;
+}
+/* Home: the addons' first catalogues, then every streaming service's among the rest, wherever its addon stands */
 int sb_home_defs(CatalogDef *out, int max) {
   int n = board_defs(out, max < HOME_ROWS ? max : HOME_ROWS, 0);
+  if (n == HOME_ROWS && max > n) {
+    static CatalogDef rest[96]; /* (the main thread only; too big for a stack) */
+    int m = board_defs(rest, (int)(sizeof rest / sizeof *rest), HOME_ROWS);
+    for (int i = 0; i < m && n < max; i++)
+      if (streaming_row(rest[i].title))
+        out[n++] = rest[i];
+  }
   if (!n) {
     const char *defs[4][4] = { { "Popular · Movies", "movie", CINEMETA "/catalog/movie/top", "cin_m_top" },
                                { "Popular · Series", "series", CINEMETA "/catalog/series/top", "cin_s_top" },

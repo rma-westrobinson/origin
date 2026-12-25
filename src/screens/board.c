@@ -915,6 +915,7 @@ static void ani_rows(Board *b, int keep, const int *oldCols) {
   }
 }
 static double catAt; /* when the Catalogue last built: an empty page says so a moment after */
+#define HOMEDEFS 48 /* Home's catalogues at most (Continue Watching, For You and the pinned rows need places too) */
 #define CATDEFS 60 /* the Catalogue: every installed catalogue of every addon, as many as fit the board's rows */
 static void load_catalog_rows(Board *b, int disc, int keep) {
   b->animeLibVer = lib_anime_version();
@@ -1014,7 +1015,7 @@ static void load_catalog_rows(Board *b, int disc, int keep) {
     for (int i = 0, hide = app_anime_on(); i < nd; i++)
       defs[i].noAnime = hide;
   } else
-    nd = !disc ? sb_home_defs(defs, 12) : b->dtype == 3 ? sb_all_defs(defs, CATDEFS) : sb_disc_defs(defs, 12, NULL, 0);
+    nd = !disc ? sb_home_defs(defs, HOMEDEFS) : b->dtype == 3 ? sb_all_defs(defs, CATDEFS) : sb_disc_defs(defs, 12, NULL, 0);
   for (int d = 0; d < nd; d++) {
     Row *r = row_add(b, defs[d].title, 0, 0);
     if (!r)

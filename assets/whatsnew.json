@@ -2,6 +2,11 @@
   "version": "3.1.14",
   "items": [
     {
+      "icon": "lib_series",
+      "title": "More streaming services on Home",
+      "text": "Crave, HBO Max, Apple TV+, Hulu, Peacock and eight more join Netflix, Disney+, Paramount+ and Prime Video."
+    },
+    {
       "icon": "chip_search",
       "title": "Search finds films by title again",
       "text": "Type Matrix or Charlie Brown and the titles that match come first."
