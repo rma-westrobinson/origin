@@ -30,6 +30,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check that What's new and the release notes are for this version
+        run: tools/check-news.sh
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -1,1 +1,25 @@
-{"items":[{"icon":"p_play","text":"A TV that can decode 10-bit video but does not report HDR no longer fails on HEVC 10-bit streams. Origin now reads the decoder, and when a TV truly cannot play them, picks another stream by itself.","title":"HEVC 10-bit playback fix"}],"version":"3.1.9"}
+{
+  "version": "3.1.14",
+  "items": [
+    {
+      "icon": "chip_search",
+      "title": "Search finds films by title again",
+      "text": "Type Matrix or Charlie Brown and the titles that match come first."
+    },
+    {
+      "icon": "g_spark",
+      "title": "Describe a film to find it",
+      "text": "Try “movie with bullet dodge”. Matches appear a few seconds after you stop typing."
+    },
+    {
+      "icon": "p_next",
+      "title": "Works with Home Assistant",
+      "text": "It can show what is playing and open Origin. Next on a remote plays the next episode."
+    },
+    {
+      "icon": "wn_people",
+      "title": "Watch parties and cameras",
+      "text": "A second watch party now stays in sync. Cameras do no work in the background when none is open."
+    }
+  ]
+}
