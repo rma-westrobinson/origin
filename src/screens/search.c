@@ -869,6 +869,10 @@ static void enter(const void *p) {
   (void)p;
   warm_hosts();
   S.zone = (S.zone == 2 && S.items.n) ? 2 : 0;
+  if (S.zone == 0 && plat_voice_available()) {
+    S.kr = -1; /* Search opens on the microphone: one OK and it listens (Down goes to the letters) */
+    S.kc = 0;
+  }
   timer_start(&S.in, 0.42f);
   results_draw_state();
   S.typedAt = app_now() - 0.8;

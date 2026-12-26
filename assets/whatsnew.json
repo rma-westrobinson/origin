@@ -1,15 +1,15 @@
 {
-  "version": "3.1.15",
+  "version": "3.1.16",
   "items": [
+    {
+      "icon": "chip_search",
+      "title": "Search opens on the microphone",
+      "text": "Press OK and speak, or press Down to type. Titles that match come first."
+    },
     {
       "icon": "lib_series",
       "title": "Trending on 17 streaming services",
       "text": "What is popular this week on each service, from Netflix and Crave to HBO Max and Apple TV+."
-    },
-    {
-      "icon": "chip_search",
-      "title": "Search finds films by title again",
-      "text": "Type Matrix or Charlie Brown and the titles that match come first."
     },
     {
       "icon": "g_spark",
