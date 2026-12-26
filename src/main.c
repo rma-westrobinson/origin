@@ -853,6 +853,8 @@ int main(int argc, char **argv) {
             getenv("SB_LANG") ? getenv("SB_LANG") : store_get("uiLang", "auto")); /* SB_LANG=ar: development */
   if (!strcmp(store_get("netLogs", "false"), "true"))
     httpd_net_logs(1); /* "Logs over the network": the server is up from the start */
+  if (cam_ha_on())
+    cam_ha_apply(); /* and with Home Assistant allowed to show a camera */
   if (!text_init(plat_asset_dir(), gfx_scale()))
     return 1;
   text_set_rtl(i18n_rtl());

@@ -136,7 +136,7 @@ static const Opt ACCENT_OPTS[] = { { "logo", "From the logo" },
 #define NCAT 14
 #define MAXROWS 48
 static Setting recsS[12], partyS[2];
-static Setting camS[CAM_MAX + 8], playBase[9], playS[9], subsS[9], audS[6], lookS[4], langS[2], keyS[5], addonS[40], acctS[1], supS[7],
+static Setting camS[CAM_MAX + 10], playBase[9], playS[9], subsS[9], audS[6], lookS[4], langS[2], keyS[5], addonS[40], acctS[1], supS[7],
     profS[4];
 static Opt subProviderOpts[ADDONS_MAX + 1];
 static char subProviderKeys[ADDONS_MAX][SUBS_PROVIDER_KEY_SIZE], subProviderNames[ADDONS_MAX][96];
@@ -415,6 +415,10 @@ static int cams_opts(void) {
     set_s(&camS[n++], "camVol", "Camera volume", "Up and Down in the full screen view; the channel keys on the focused corner window", SVOL, 10, "100");
     set_s(&camS[n++], "camFilmMix", "Film volume under the camera",
           "When the camera has sound over a film playing full screen, the film is this loud, so the camera is heard", CAMMIX, 6, "40");
+    set_s(&camS[n++], "haLink", "Home Assistant can show a camera",
+          "A doorbell or a movement can bring a camera to the corner for a while. Only from your home network, while Origin is open", OO, 2, "false");
+    if (cam_ha_on())
+      set_act(&camS[n++], "__camHa", "Set up Home Assistant", "Scan a code, then copy the lines from your phone");
   }
   return n;
 }
@@ -967,6 +971,10 @@ int settings_apply_pref(const char *k, const char *v) {
     anime_tab_changed();
   if (!strcmp(k, "netLogs"))
     net_logs_set(v);
+  if (!strcmp(k, "haLink")) {
+    cam_ha_apply();
+    cams_rows_again();
+  }
   if (!strcmp(k, "recsLang1")) {
     if (v[0] && !strcmp(store_get("recsLang2", ""), v))
       store_set("recsLang2", "");
@@ -1067,6 +1075,11 @@ static void set_val(Setting *o, const char *v, int dir) {
     anime_tab_changed();
   if (!strcmp(o->k, "netLogs"))
     net_logs_set(v);
+  if (!strcmp(o->k, "haLink")) {
+    cam_ha_apply();
+    cams_rows_again(); /* the row that sets it up comes and goes with it */
+    return;
+  }
   if (!strcmp(o->k, "recsLang1")) {
     if (v[0] && !strcmp(store_get("recsLang2", ""), v))
       store_set("recsLang2", "");
@@ -1564,6 +1577,8 @@ static int key(int k) {
           cams_rows_again(); /* (its row says close now, or float) */
         } else if (!strcmp(op->k, "__camPhone"))
           cameras_add_phone();
+        else if (!strcmp(op->k, "__camHa"))
+          cameras_ha_card();
         else if (!strcmp(op->k, "__camTv"))
           cameras_edit(-1);
         else if (cam_get(atoi(op->k + 5), &c))

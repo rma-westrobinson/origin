@@ -39,4 +39,16 @@ typedef struct {
   char name[48], addr[240], user[48], pass[64];
 } HttpdCamera;
 int httpd_take_camera(HttpdCamera *out);
+/* Home Assistant ("Settings > Cameras > Home Assistant"): with a key (32 hex digits) the server stays up and takes
+   POST /ha/<key>/show (camera=<name>&seconds=30&sound=0) and POST /ha/<key>/hide; "" turns it off and both are 404.
+   The phone page "/homeassistant" has the lines to paste there. Main thread. */
+void httpd_ha(const char *key);
+/* the cameras it may name, one per line: any other name is answered 404 */
+void httpd_ha_names(const char *lines);
+typedef struct {
+  char name[48];
+  int secs, sound, hide;
+} HttpdAlert;
+/* the last thing it asked, once; one that waited over 10 s (the app was away) is dropped. 1 when there was one */
+int httpd_take_alert(HttpdAlert *out);
 #endif

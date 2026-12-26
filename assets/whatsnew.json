@@ -2,6 +2,11 @@
   "version": "3.1.16",
   "items": [
     {
+      "icon": "p_next",
+      "title": "Home Assistant can show a camera",
+      "text": "A doorbell can bring a camera to the corner. Turn it on in Settings, Cameras."
+    },
+    {
       "icon": "chip_search",
       "title": "Search opens on the microphone",
       "text": "Press OK and speak, or press Down to type. Titles that match come first."
@@ -15,11 +20,6 @@
       "icon": "g_spark",
       "title": "Describe a film to find it",
       "text": "Try “movie with bullet dodge”. Matches appear a few seconds after you stop typing."
-    },
-    {
-      "icon": "p_next",
-      "title": "Works with Home Assistant",
-      "text": "It can show what is playing and open Origin. Next on a remote plays the next episode."
     },
     {
       "icon": "wn_people",

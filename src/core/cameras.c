@@ -1,6 +1,7 @@
 #include "core/cameras.h"
 #include "core/httpd.h"
 #include "core/store.h"
+#include "platform/plat.h"
 #include "cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +43,8 @@ static void write_all(const Camera *list, int n) {
   }
   store_set_node(KEY, a);
   gen++;
+  if (cam_ha_on())
+    cam_ha_apply();
 }
 int cam_count(void) {
   Camera l[CAM_MAX];
@@ -79,6 +82,38 @@ void cam_remove(int i) {
 }
 unsigned cam_generation(void) {
   return gen;
+}
+int cam_ha_on(void) {
+  return !strcmp(store_get("haLink", "false"), "true");
+}
+void cam_ha_apply(void) {
+  if (!cam_ha_on()) {
+    httpd_ha("");
+    return;
+  }
+  char key[33];
+  snprintf(key, sizeof key, "%s", store_get("haKey", ""));
+  if (strlen(key) != 32) {
+    unsigned char b[16];
+    if (!plat_random(b, sizeof b)) { /* no guessable key: it stays off */
+      fprintf(stderr, "[ha] no random key on this device\n");
+      httpd_ha("");
+      return;
+    }
+    for (int i = 0; i < 16; i++)
+      snprintf(key + i * 2, 3, "%02x", b[i]);
+    store_set("haKey", key);
+  }
+  Camera l[CAM_MAX];
+  char names[CAM_MAX * sizeof l[0].name + 1];
+  size_t o = 0;
+  int n = load(l);
+  names[0] = 0;
+  for (int i = 0; i < n; i++)
+    o += (size_t)snprintf(names + o, sizeof names - o, "%s\n", l[i].name);
+  memset(l, 0, sizeof l);
+  httpd_ha_names(names);
+  httpd_ha(key);
 }
 static int saveFailed;
 void cam_poll(void) {

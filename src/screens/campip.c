@@ -4,6 +4,7 @@
 #include "core/camvid.h"
 #include "core/form.h"
 #include "core/hit.h"
+#include "core/httpd.h"
 #include "core/i18n.h"
 #include "core/keys.h"
 #include "core/store.h"
@@ -11,6 +12,7 @@
 #include "screens/cameras.h"
 #include "screens/phone.h"
 #include "screens/player.h"
+#include "screens/saver.h"
 #include "core/video.h"
 #include "ui/widgets.h"
 #include "ui/icon.h"
@@ -28,6 +30,14 @@ static struct {
   char url[360];
   double volAt; /* the sound level was changed: its chip shows for a moment */
 } C;
+/* a camera Home Assistant asked for: it takes the corner for a while, silent unless asked otherwise, then what was there
+   is back. Any use of the window that opens another camera, closes it or takes it full screen makes it an ordinary one. */
+static struct {
+  int on, secs, sound, prevHid;
+  int hush; /* it is being opened, silent: no moment of sound before it is known as asked for */
+  double until;
+  char prev[48]; /* the camera that was in the corner ("" none) */
+} A;
 static int F; /* the window the remote's focus is on: 0 none, 1 the film's, 2 the camera's (pip_focus_*) */
 static int lastAud = -1, duck = 100, duckHm;
 
@@ -103,7 +113,7 @@ int campip_visible(void) {
 static int aud_pct(void) {
   if (camview_on_camvid())
     return cam_level(); /* the full-screen viewer is on this player: its level */
-  return C.open && !C.hidden && !C.paused ? cam_level() : 0;
+  return C.open && !C.hidden && !C.paused && !A.hush && (!A.on || A.sound) ? cam_level() : 0;
 }
 static void aud_apply(void) {
   int a = aud_pct();
@@ -141,6 +151,7 @@ void campip_close(void) {
   if (!C.open)
     return;
   C.open = C.hidden = 0;
+  A.on = 0;
   if (F == 2)
     F = 0;
   lastAud = -1;
@@ -172,6 +183,81 @@ int campip_open(const Camera *c) {
   fprintf(stderr, "[camera] floating %s\n", C.cam.name[0] ? C.cam.name : "camera");
   load();
   return 1;
+}
+static int cam_named(const char *name, Camera *c) {
+  for (int i = 0; name[0] && cam_get(i, c); i++)
+    if (!strcmp(c->name, name))
+      return 1;
+  return 0;
+}
+/* the time is up: the camera goes, and one that was in the corner before comes back (hidden behind a film, as it was) */
+static void alert_end(void) {
+  char prev[48];
+  int hid = A.prevHid;
+  Camera c;
+  snprintf(prev, sizeof prev, "%s", A.prev);
+  campip_close();
+  if (!cam_named(prev, &c))
+    return;
+  if (campip_open(&c) && hid && player_mini())
+    campip_swap();
+  memset(&c, 0, sizeof c);
+}
+static void alert_open(const HttpdAlert *a) {
+  Camera c;
+  if (!campip_available() || camview_covers() || camgrid_covers() || !cam_named(a->name, &c))
+    return; /* (a camera is already full screen: it is not taken away) */
+  saver_stop(); /* the screen wakes for it */
+  app_touch();
+  int same = C.open && !strcmp(C.cam.name, a->name);
+  if (same && !A.on && !C.hidden) { /* it is there already, opened by hand: it stays after */
+    if (C.err)
+      load();
+    return;
+  }
+  if (same && A.on) { /* asked again while it shows: it stays longer */
+    A.secs = a->secs;
+    A.sound = a->sound;
+    A.until = app_now() + a->secs;
+    if (C.err)
+      load();
+    return;
+  }
+  char prev[48] = "", last[48];
+  int hid = 0;
+  if (A.on) {
+    snprintf(prev, sizeof prev, "%s", A.prev);
+    hid = A.prevHid;
+  } else if (C.open) {
+    snprintf(prev, sizeof prev, "%s", C.cam.name);
+    hid = C.hidden;
+  }
+  snprintf(last, sizeof last, "%s", store_get("pipCam", ""));
+  A.hush = !a->sound;
+  int ok = campip_open(&c);
+  A.hush = 0;
+  if (ok) {
+    store_set("pipCam", last); /* (the camera the user floats by default is still his own choice) */
+    A.on = 1;
+    A.secs = a->secs;
+    A.sound = a->sound;
+    A.until = app_now() + a->secs + 20; /* the time starts at the first picture (alert_tick) */
+    snprintf(A.prev, sizeof A.prev, "%s", prev);
+    A.prevHid = hid;
+    fprintf(stderr, "[camera] asked by Home Assistant, for %d s\n", a->secs);
+  }
+  memset(&c, 0, sizeof c);
+}
+static void alert_tick(void) {
+  HttpdAlert a;
+  if (httpd_take_alert(&a) && !app_away()) {
+    if (!a.hide)
+      alert_open(&a);
+    else if (A.on)
+      alert_end();
+  }
+  if (A.on && C.open && app_now() > A.until && F != 2 && !C.paused)
+    alert_end(); /* (not while the remote is on it, or it is frozen) */
 }
 void campip_toggle(void) {
   if (C.open) {
@@ -256,6 +342,7 @@ void campip_aud_apply(void) {
   aud_apply();
 }
 void campip_tick(void) {
+  alert_tick();
   duck_tick();
   aud_apply(); /* (the viewer's sound too, when it is on this player and the corner is closed) */
   if (!C.open)
@@ -267,8 +354,11 @@ void campip_tick(void) {
   if (C.paused || C.err)
     return;
   VidState s = camvid_state();
-  if (!C.liveAt && camvid_live() && (s == VID_PLAYING || s == VID_BUFFERING))
+  if (!C.liveAt && camvid_live() && (s == VID_PLAYING || s == VID_BUFFERING)) {
     C.liveAt = app_now();
+    if (A.on)
+      A.until = C.liveAt + A.secs;
+  }
   if (s == VID_ERROR || s == VID_ENDED || (!C.liveAt && app_now() - C.at > 20)) {
     C.err = 1;
     fprintf(stderr, "[camera] corner: no picture\n"); /* (the player's own words are not logged: the log is shared) */
@@ -389,11 +479,17 @@ int pip_dblok_armed(void) {
 }
 static void vol_step(int d) {
   cam_level_step(d);
+  A.sound = 1; /* (a camera shown silent is heard once its sound is asked for) */
   C.volAt = app_now();
   aud_apply();
 }
 static void sound_toggle(void) {
-  cam_sound_toggle();
+  if (A.on && !A.sound && cam_sound_on())
+    A.sound = 1;
+  else {
+    cam_sound_toggle();
+    A.sound = 1;
+  }
   C.volAt = app_now();
   aud_apply();
 }

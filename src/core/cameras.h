@@ -22,6 +22,10 @@ void cam_save_failed_clear(void);
 int cam_url(const Camera *c, char *out, size_t cap);
 /* the address as shown on the TV and in lists: no user, no password */
 void cam_shown(const Camera *c, char *out, size_t cap);
+/* Home Assistant (Settings > Cameras): whether it may show a camera here, and the server told so with the cameras' names
+   (at launch, when the switch moves, when the list changes). Its key is made once and kept */
+int cam_ha_on(void);
+void cam_ha_apply(void);
 /* the camera's sound (Settings > Cameras), the same in the corner and full screen */
 int cam_sound_on(void);
 int cam_level(void); /* 0-100, 0 when its sound is off */

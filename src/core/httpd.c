@@ -29,12 +29,18 @@
 #define COL_MAX (2 * 1024 * 1024) /* an export (the size of the largest seen is 185 KB) */
 #define MAX_REQ 4096 /* a request line and its headers; anything longer is not one of ours */
 #define MAX_CONN 8
+#define CAM_NAMES_MAX 1024 /* every camera's name, a line each (12 of 47 bytes at most) */
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static int alive, stopReq, nconn, netLogs;
 static double deadline; /* netLogs: the "Logs over the network" setting, pushed by the main thread (store_get is not for
                            this thread) */
 static char tok[17];
+static char haKey[33]; /* (under mu, as the rest) Home Assistant's key, "" = off */
+static char haNames[CAM_NAMES_MAX];
+static HttpdAlert haPend;
+static int haHas;
+static double haAt;
 static struct {
   int seq;
   char text[400];
@@ -433,6 +439,155 @@ int httpd_take_camera(HttpdCamera *out) {
   return has;
 }
 
+/* ---- Home Assistant ---- */
+static int lan_ip(char *out, size_t cap);
+static int ha_on(const char *v) {
+  return !strcmp(v, "1") || !strcasecmp(v, "true") || !strcasecmp(v, "on") || !strcasecmp(v, "yes");
+}
+/* the key, compared in a time that does not tell how much of it was right */
+static int ha_key_ok(const char *p) {
+  unsigned char d = 0;
+  int n = 0;
+  pthread_mutex_lock(&mu);
+  if (strlen(haKey) == 32 && strlen(p) >= 32) {
+    for (; n < 32; n++)
+      d |= (unsigned char)(haKey[n] ^ p[n]);
+  }
+  pthread_mutex_unlock(&mu);
+  return n == 32 && !d;
+}
+/* (under mu) the camera of that name as the list has it, in any case of its letters; 0 when there is none */
+static int ha_find(const char *want, char *out, size_t cap) {
+  for (const char *l = haNames; *l;) {
+    size_t n = strcspn(l, "\n");
+    if (n && n == strlen(want) && !strncasecmp(l, want, n)) {
+      snprintf(out, cap, "%.*s", (int)n, l);
+      return 1;
+    }
+    l += n + (l[n] == '\n');
+  }
+  return 0;
+}
+static void ha_request(int fd, int hide, const char *got, size_t have, long want) {
+  HttpdAlert a;
+  memset(&a, 0, sizeof a);
+  a.hide = hide;
+  if (!hide) {
+    if (want <= 0 || want > 512) {
+      reply(fd, want > 0 ? 413 : 400, NULL, NULL, 0);
+      return;
+    }
+    char t[513], raw[200], v[16];
+    size_t n = have > (size_t)want ? (size_t)want : have;
+    memcpy(t, got, n);
+    while (n < (size_t)want) {
+      ssize_t r = recv(fd, t + n, (size_t)want - n, 0);
+      if (r < 0 && errno == EINTR)
+        continue;
+      if (r <= 0)
+        break;
+      n += (size_t)r;
+    }
+    t[n] = 0;
+    if (n != (size_t)want) {
+      reply(fd, 400, NULL, NULL, 0);
+      return;
+    }
+    qparam(t, "camera", raw, sizeof raw);
+    qparam(t, "seconds", v, sizeof v);
+    a.secs = v[0] ? atoi(v) : 30;
+    a.secs = a.secs < 5 ? 5 : a.secs > 300 ? 300 : a.secs;
+    qparam(t, "sound", v, sizeof v);
+    a.sound = ha_on(v);
+    pthread_mutex_lock(&mu);
+    int ok = ha_find(raw, a.name, sizeof a.name);
+    pthread_mutex_unlock(&mu);
+    if (!ok) {
+      static const char no[] = "no camera of that name in Origin";
+      reply(fd, 404, "Content-Type: text/plain\r\n", no, sizeof no - 1);
+      return;
+    }
+  }
+  pthread_mutex_lock(&mu);
+  haPend = a;
+  haHas = 1;
+  haAt = mono();
+  pthread_mutex_unlock(&mu);
+  reply(fd, 204, NULL, NULL, 0);
+}
+int httpd_take_alert(HttpdAlert *out) {
+  pthread_mutex_lock(&mu);
+  int has = haHas && mono() - haAt < 10;
+  if (has)
+    *out = haPend;
+  haHas = 0;
+  pthread_mutex_unlock(&mu);
+  return has;
+}
+void httpd_ha(const char *key) {
+  int on = key && strlen(key) == 32 && strspn(key, "0123456789abcdef") == 32;
+  pthread_mutex_lock(&mu);
+  snprintf(haKey, sizeof haKey, "%s", on ? key : "");
+  haHas = 0;
+  pthread_mutex_unlock(&mu);
+  if (on)
+    httpd_start();
+}
+void httpd_ha_names(const char *lines) {
+  pthread_mutex_lock(&mu);
+  snprintf(haNames, sizeof haNames, "%s", lines ? lines : "");
+  pthread_mutex_unlock(&mu);
+}
+/* (under mu) the page with the lines for Home Assistant: the two commands, then an example that uses them */
+static void ha_page(Buf *b) {
+  char ip[64], url[160];
+  lan_ip(ip, sizeof ip);
+  snprintf(url, sizeof url, "http://%s:%d/ha/%s", ip[0] ? ip : "TV-ADDRESS", HTTPD_PORT, haKey);
+  head(b, "Home Assistant");
+  b_s(b, "<style>textarea{width:100%;max-width:680px;box-sizing:border-box;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;"
+         "padding:14px;border-radius:14px;border:1px solid #3a3550;background:#16131f;color:#fff;white-space:pre;overflow-x:auto}"
+         "h2{font-size:18px;margin:34px 0 8px}ul{margin:0;padding:0;list-style:none;color:#fff}</style>"
+         "<h1>Home Assistant</h1><p>Home Assistant can show one of these cameras in the corner of the TV while Origin is open.</p><ul>");
+  char first[48] = "Front Door";
+  int nth = 0;
+  for (const char *l = haNames; *l;) {
+    size_t n = strcspn(l, "\n");
+    char nm[48];
+    snprintf(nm, sizeof nm, "%.*s", (int)n, l);
+    if (n) {
+      if (!nth++)
+        snprintf(first, sizeof first, "%s", nm);
+      b_s(b, "<li>");
+      hx(b, nm);
+      b_s(b, "</li>");
+    }
+    l += n + (l[n] == '\n');
+  }
+  b_s(b, nth ? "</ul>" : "</ul><p>No cameras yet. Add one in Settings &rsaquo; Cameras first.</p>");
+  b_s(b, "<h2>1. Add to configuration.yaml</h2><p>Then restart Home Assistant. If the file already has a rest_command "
+         "section, add only the indented lines to it.</p><textarea id=\"a\" rows=\"11\" readonly spellcheck=\"false\">");
+  hx(b, "rest_command:\n  origin_show_camera:\n    url: \"");
+  hx(b, url);
+  hx(b, "/show\"\n    method: post\n    content_type: \"application/x-www-form-urlencoded\"\n    payload: \"camera={{ camera | "
+        "urlencode }}&seconds={{ seconds | default(30) }}&sound={{ sound | default(0) }}\"\n  origin_hide_camera:\n    url: \"");
+  hx(b, url);
+  hx(b, "/hide\"\n    method: post\n");
+  b_s(b, "</textarea><button data-t=\"a\">Copy</button><h2>2. Use it in an automation</h2><p>Choose the trigger you want, then "
+         "add this as its action. Sound is off unless you set it to 1.</p><textarea id=\"c\" rows=\"6\" readonly spellcheck=\"false\">");
+  hx(b, "action: rest_command.origin_show_camera\ndata:\n  camera: '");
+  for (const char *p = first; *p; p++) { /* (a quote in a YAML single-quoted string is written twice) */
+    char one[2] = { *p, 0 };
+    hx(b, *p == '\'' ? "''" : one);
+  }
+  hx(b, "'\n  seconds: 30\n  sound: 0\n");
+  b_s(b, "</textarea><button data-t=\"c\">Copy</button><p style=\"margin-top:28px\">Give the TV a fixed address in your router, or "
+         "the first part stops working when its address changes. Anyone with this address and key can show or hide a camera "
+         "on the TV, and nothing else.</p><script>"
+         "document.querySelectorAll(\"button\").forEach(function(b){b.onclick=function(){var t=document.getElementById(b.dataset.t);"
+         "t.focus();t.select();t.setSelectionRange(0,99999);document.execCommand(\"copy\");b.textContent=\"Copied\";};});"
+         "</script></body></html>");
+}
+
 /* Collections: paste an export or pick its file; it is checked here, and the main thread takes it in */
 static void col_page(Buf *b) {
   head(b, pt("Collections"));
@@ -651,6 +806,15 @@ static void handle(int fd) {
   char *target = sp1 + 1, *q = strchr(target, '?');
   if (q)
     *q++ = 0;
+  if (!strncmp(target, "/ha/", 4) && ha_key_ok(target + 4)) {
+    const char *what = target + 4 + 32;
+    int hide = !strcmp(what, "/hide");
+    if (post && (hide || !strcmp(what, "/show")))
+      ha_request(fd, hide, req + bodyAt, got - bodyAt, want);
+    else
+      reply(fd, 404, NULL, NULL, 0);
+    return;
+  }
   /* /t/<token>, then nothing, /q, /tmdb, /tmdb/set, /trakt or /trakt/set */
   const char *rest = NULL;
   if (!strncmp(target, "/t/", 3) && strlen(target) >= 19 && !strncmp(target + 3, tok, 16)) {
@@ -664,8 +828,14 @@ static void handle(int fd) {
     } else if (*rest && strcmp(rest, "/q") && strcmp(rest, "/tmdb") && strcmp(rest, "/tmdb/set") &&
                strcmp(rest, "/trakt") && strcmp(rest, "/trakt/set") && strcmp(rest, "/collections") &&
                strcmp(rest, "/collections/set") && strcmp(rest, "/collections/clear") && strcmp(rest, "/camera") &&
-               strcmp(rest, "/camera/set"))
+               strcmp(rest, "/camera/set") && strcmp(rest, "/homeassistant"))
       rest = NULL;
+    else if (!strcmp(rest, "/homeassistant")) {
+      pthread_mutex_lock(&mu);
+      if (!haKey[0])
+        rest = NULL;
+      pthread_mutex_unlock(&mu);
+    }
   }
   if (!rest && !post && !strcmp(target, "/logs")) {
     pthread_mutex_lock(&mu);
@@ -739,6 +909,8 @@ static void handle(int fd) {
     col_page(&b);
   else if (!strcmp(rest, "/camera"))
     camera_page(&b);
+  else if (!strcmp(rest, "/homeassistant"))
+    ha_page(&b);
   else
     search_page(&b);
   pthread_mutex_unlock(&mu);
@@ -790,7 +962,7 @@ static void *srv_main(void *arg) {
   int lfd = (int)(size_t)arg;
   for (;;) {
     pthread_mutex_lock(&mu);
-    if (stopReq || (!netLogs && mono() > deadline)) {
+    if (stopReq || (!netLogs && !haKey[0] && mono() > deadline)) {
       close(lfd);
       alive = 0;
       pthread_mutex_unlock(&mu);

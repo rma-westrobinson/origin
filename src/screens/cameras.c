@@ -278,6 +278,19 @@ void cameras_add_phone(void) {
   qrcard_show(&o);
 }
 
+/* the code to the page with Home Assistant's lines (httpd.c); it closes by hand: there is copying to do */
+void cameras_ha_card(void) {
+  char url[600];
+  QrCardOpts o;
+  memset(&o, 0, sizeof o);
+  o.title = T("Set up Home Assistant");
+  o.sub = httpd_url("/homeassistant", url, sizeof url)
+              ? T("Open the page on your phone and copy the lines into Home Assistant")
+              : T("The page could not start: this device has no Wi-Fi address, or port 8099 is in use. Connect to Wi-Fi and try again");
+  o.url = url;
+  qrcard_show(&o);
+}
+
 /* ==== the live view ==== */
 static struct {
   int open, retry;
