@@ -3,7 +3,7 @@ on: { push: { branches: [test-dts-sound] } }
 jobs:
   t:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -15,7 +15,7 @@ jobs:
           T='sine=frequency=440:duration=20,pan=5.1|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0'
           ffmpeg -v error -f lavfi -i "$T" -ar 48000 -c:a dca -strict -2 -b:a 1509k dts.mkv
           ffmpeg -v error -f lavfi -i "$T" -ar 48000 -c:a truehd -strict -2 truehd.mkv
-          ffmpeg -v error -f lavfi -i "$T" -ar 48000 -c:a aac aac.mkv
+          ffmpeg -v error -f lavfi -i "$T" -ar 48000 -c:a aac aac.mkv; ffmpeg -v error -f lavfi -i "$T" -ar 48000 -c:a ac3 ac3.mkv; ffmpeg -v error -f lavfi -i sine=frequency=440:duration=20 -ac 2 -ar 48000 -c:a dca -strict -2 stereo.mkv
           curl -fsSL -o /tmp/ma.dts https://fate-suite.ffmpeg.org/dts/master_audio_7.1_24bit.dts
           ffmpeg -v error -stream_loop 10 -i /tmp/ma.dts -c copy dtshdma.mkv || ffmpeg -v error -i /tmp/ma.dts -c copy -y dtshdma.mkv
           for f in *.mkv; do ffprobe -v error -show_entries stream=codec_name,profile,channels -of csv=p=0 $f; done
