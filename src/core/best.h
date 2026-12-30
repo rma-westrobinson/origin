@@ -8,7 +8,7 @@
 
 /* ---- what the TV can show and decode ---- */
 typedef struct {
-  int maxRes, hdr, dv, av1, dts, truehd, noac3, noeac3;
+  int maxRes, hdr, dv, av1, dts, truehd, noac3, noeac3, swaudio; /* swaudio: the app decodes DTS / TrueHD itself */
 } TvCaps;
 /* noac3/noeac3: the device can't play Dolby Digital (Plus); 0 on every TV, some Android phones and boxes */ /* dts:
                                                                                                                 1
@@ -26,6 +26,7 @@ const TvCaps *best_caps(void); /* the kept answer, or NULL when never asked */
    DTS track says no, a DTS track playing 3 s without one says yes), "hlsHevcOk" (HEVC inside the local HLS
    stream plays), "dv81Hls" (a profile 7 picture converted to 8.1 shows as Dolby Vision, not HDR10). -1 while not known
  */
+int best_sound_all(void); /* the app decodes every kind of sound itself (Android, FFmpeg): nothing to learn, no track to avoid */
 int best_learned(const char *what);
 void best_learn(const char *what, int yes);
 int best_dts_mode(void); /* Settings > Audio > DTS sound: 0 auto, 1 convert, 2 off (the TV plays it) */

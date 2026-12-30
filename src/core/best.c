@@ -549,7 +549,9 @@ static int rate(const Stream *s, const TvCaps *c, double mbps, double dur, BestR
       ((dts && !cdts && dm != 1) || (thd && !c->truehd) || dd) &&
       !other_audio(
           l); /* nothing else named: the sound is the one this TV can't decode (DTS set to Convert: it will be) */
-  if ((dts && cdts) || (thd && c->truehd))
+  if (((dts && cdts) || (thd && c->truehd)) && c->swaudio)
+    sc += 10; /* the app decodes it: as good as any, Dolby sound the device plays itself still first */
+  else if ((dts && cdts) || (thd && c->truehd))
     sc += 16; /* the TV decodes the special track: the best sound it can give */
   else if (dts || thd || dd)
     sc -= 45; /* the file's other tracks have to stand in */
@@ -799,7 +801,11 @@ const TvCaps *best_caps(void) {
       c.noac3 = !x;
     if ((p = strstr(ov, "eac3=")) && sscanf(p + 5, "%d", &x) == 1)
       c.noeac3 = !x;
-    if (best_learned("dts") >= 0)
+    if ((p = strstr(ov, "swaudio=")) && sscanf(p + 8, "%d", &x) == 1)
+      c.swaudio = x;
+    if (c.swaudio) /* whatever was learned before the app had its own decoder no longer counts */
+      c.dts = c.truehd = 1;
+    else if (best_learned("dts") >= 0)
       c.dts = best_learned("dts");
     caps = c;
     capsKnown = 1;
@@ -832,6 +838,10 @@ static const char *learned_key(const char *what) {
 int best_dts_mode(void) {
   const char *m = store_get("dtsMode", "auto");
   return !strcmp(m, "convert") ? 1 : !strcmp(m, "off") ? 2 : 0;
+}
+int best_sound_all(void) {
+  const TvCaps *c = best_caps();
+  return c && c->swaudio;
 }
 int best_learned(const char *what) {
   const cJSON *v = cJSON_GetObjectItemCaseSensitive(store_node("tvCaps2"), learned_key(what));

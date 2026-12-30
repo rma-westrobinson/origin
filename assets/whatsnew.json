@@ -1,6 +1,11 @@
 {
-  "version": "3.1.16",
+  "version": "3.1.17",
   "items": [
+    {
+      "icon": "p_spk",
+      "title": "DTS and TrueHD sound now play",
+      "text": "Origin decodes them itself, so the picture no longer plays without sound or on another track."
+    },
     {
       "icon": "p_next",
       "title": "Home Assistant can show a camera",
@@ -20,11 +25,6 @@
       "icon": "g_spark",
       "title": "Describe a film to find it",
       "text": "Try “movie with bullet dodge”. Matches appear a few seconds after you stop typing."
-    },
-    {
-      "icon": "wn_people",
-      "title": "Watch parties and cameras",
-      "text": "A second watch party now stays in sync. Cameras do no work in the background when none is open."
     }
   ]
 }

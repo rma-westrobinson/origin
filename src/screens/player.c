@@ -1871,7 +1871,7 @@ aud_kind(const char *codec) { /* 1 DTS, 2 TrueHD, 0 another; the TV's names ("dt
   return strstr(c, "dts") ? 1 : (strstr(c, "truehd") || strstr(c, "mlp")) ? 2 : 0;
 }
 static int aud_bad(const VidTrack *t) {
-  int k = aud_kind(t->codec), dm = best_dts_mode();
+  int k = best_sound_all() ? 0 : aud_kind(t->codec), dm = best_dts_mode(); /* (the app's own decoder takes both) */
   if (k == 2 || (k == 1 && (dm == 1 || (dm == 0 && best_learned("dts") == 0) || getenv("SB_DTS_CONVERT"))))
     return 1;
   /* DTS: Convert always; Auto once the TV was seen failing it; Off left to the TV */ /* (SB_DTS_CONVERT:
@@ -2332,7 +2332,7 @@ static void dts_tick(void) {
   if (kind == 1 && best_dts_mode() == 2)
     return; /* DTS sound Off: the TV does with it whatever it can, nothing here steps in */
   if (unsup && !hid) {
-    if (kind == 1 && !best_dts_mode()) {
+    if (kind == 1 && !best_dts_mode() && !best_sound_all()) {
       best_learn("dts", 0);
       fprintf(stderr, "[dts] auto: this TV refused DTS, converting from now on\n");
     }
@@ -2343,7 +2343,7 @@ static void dts_tick(void) {
     if (!known && t->codec[0] && P.dts.nbad < 4)
       snprintf(P.dts.bad[P.dts.nbad++], sizeof P.dts.bad[0], "%s", t->codec);
   }
-  if (kind == 1 && !unsup && !best_dts_mode() && best_learned("dts") < 0 && video_state() == VID_PLAYING) {
+  if (kind == 1 && !unsup && !best_sound_all() && !best_dts_mode() && best_learned("dts") < 0 && video_state() == VID_PLAYING) {
     if (!P.dts.playAt)
       P.dts.playAt = now_();
     else if (now_() - P.dts.playAt >= 3) {

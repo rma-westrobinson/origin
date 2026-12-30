@@ -86,8 +86,10 @@ public final class SbPlayer {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15000).setReadTimeoutMs(30000)
             .setUserAgent("StremioOrigin (Android; native)");
+        // ON, not PREFER: the device's own decoders and the Dolby sound passed to a receiver come first, FFmpeg takes what
+        // they can't (DTS, TrueHD)
         DefaultRenderersFactory rf = new DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         ExoPlayer p = new ExoPlayer.Builder(ctx, rf).setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(ctx, http))).build();
         p.setVideoSurfaceView(surface);
         p.addListener(new Player.Listener() {
