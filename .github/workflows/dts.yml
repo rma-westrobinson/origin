@@ -1,0 +1,33 @@
+name: DTS sound test
+on: { push: { branches: [test-dts-sound] } }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Samples
+        run: |
+          sudo apt-get update -q; sudo apt-get install -y -q ffmpeg
+          cd app/src/androidTest/assets
+          T='sine=frequency=440:duration=20,pan=5.1|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0'
+          ffmpeg -v error -f lavfi -i "$T" -ar 48000 -c:a dca -strict -2 -b:a 1509k dts.mkv
+          ffmpeg -v error -f lavfi -i "$T" -ar 48000 -c:a truehd -strict -2 truehd.mkv
+          ffmpeg -v error -f lavfi -i "$T" -ar 48000 -c:a aac aac.mkv
+          curl -fsSL -o /tmp/ma.dts https://fate-suite.ffmpeg.org/dts/master_audio_7.1_24bit.dts
+          ffmpeg -v error -stream_loop 10 -i /tmp/ma.dts -c copy dtshdma.mkv || ffmpeg -v error -i /tmp/ma.dts -c copy -y dtshdma.mkv
+          for f in *.mkv; do ffprobe -v error -show_entries stream=codec_name,profile,channels -of csv=p=0 $f; done
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - run: gradle -q :app:assembleDebug :app:assembleDebugAndroidTest && unzip -l app/build/outputs/apk/debug/app-debug.apk | grep '\.so'
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          script: adb logcat -c; gradle :app:connectedDebugAndroidTest; R=$?; adb logcat -d | grep -E "RESULT|FfmpegLib|FATAL"; exit $R
