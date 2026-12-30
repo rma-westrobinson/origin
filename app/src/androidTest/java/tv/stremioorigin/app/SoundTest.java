@@ -16,7 +16,7 @@ public class SoundTest {
     R r = new R(); var in = InstrumentationRegistry.getInstrumentation(); Context app = in.getTargetContext(); ExoPlayer[] p = new ExoPlayer[1];
     in.runOnMainSync(() -> { SbSound.plain = false; SbSound.headphones = mode == 1;
       TeeAudioProcessor tee = new TeeAudioProcessor(new TeeAudioProcessor.AudioBufferSink() {
-        public void flush(int sr, int ch, int enc) { r.ch = ch; r.pl = r.pr = 0; }
+        public void flush(int sr, int ch, int enc) { if (ch != r.ch) r.pl = r.pr = 0; r.ch = ch; }
         public void handleBuffer(ByteBuffer b) { ShortBuffer s = b.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer(); int i = 0; while (s.hasRemaining()) { double v = Math.abs(s.get()) / 32768.0; int c = i++ % r.ch; if (c == 0) r.pl = Math.max(r.pl, v); if (c == 1) r.pr = Math.max(r.pr, v); } } });
       DefaultRenderersFactory rf = new DefaultRenderersFactory(app) {
         @Override protected AudioSink buildAudioSink(Context c, boolean fl, boolean pp) {
