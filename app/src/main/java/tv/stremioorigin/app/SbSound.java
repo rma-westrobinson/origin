@@ -63,7 +63,7 @@ final class SbSound {
     }
 
     /* which undecoded sound may go out as it is */
-    static final class Out extends ForwardingAudioSink {
+    static class Out extends ForwardingAudioSink {
         Out(AudioSink s) { super(s); }
         private static boolean blocked(Format f) {
             String m = f.sampleMimeType;
