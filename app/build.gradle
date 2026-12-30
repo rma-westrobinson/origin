@@ -5,6 +5,8 @@ android { namespace 't.dts'; compileSdk 35
   androidResources { noCompress 'mkv' } }
 dependencies { def m3 = '1.5.0'
   implementation "androidx.media3:media3-exoplayer:$m3"
+  implementation 'androidx.annotation:annotation:1.9.1'
+  implementation 'androidx.annotation:annotation-experimental:1.4.1'
   implementation "org.jellyfin.media3:media3-ffmpeg-decoder:$m3+1"
   androidTestImplementation 'androidx.test:runner:1.6.2'
   androidTestImplementation 'androidx.test.ext:junit:1.2.1' }
