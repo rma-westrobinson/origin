@@ -2,6 +2,9 @@ package tv.stremioorigin.app;
 
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -63,9 +66,30 @@ public final class SbPlayer {
     static final List<int[]> audioMap = new ArrayList<>(), textMap = new ArrayList<>();   // our index -> { group, track }
     static ValueAnimator volAnim;
     static int textSel = -1;
+    static boolean hold;   // the film is being prepared again: the C side is not told of the moment in between
+
+    /* headphones connected or gone: what may go out changes, so a film that is playing is prepared again where it is */
+    static boolean watching;
+    static final Runnable routed = () -> {
+        boolean h = ctx != null && SbSound.onHeadphones(ctx); if (h == SbSound.headphones) return;
+        SbSound.headphones = h; SbSound.plain = false; Log.i(TAG, "sound to " + (h ? "headphones: stereo" : "the TV"));
+        if (player == null || hasError || (player.getPlaybackState() != Player.STATE_READY && player.getPlaybackState() != Player.STATE_BUFFERING)) return;
+        hold = true; player.stop(); soundOn(); hold = false; refresh();
+    };
+    static final AudioDeviceCallback outputs = new AudioDeviceCallback() {   // (a moment later: the system moves the sound after it says so)
+        @Override public void onAudioDevicesAdded(AudioDeviceInfo[] d) { ui.removeCallbacks(routed); ui.postDelayed(routed, 600); }
+        @Override public void onAudioDevicesRemoved(AudioDeviceInfo[] d) { ui.removeCallbacks(routed); ui.postDelayed(routed, 600); }
+    };
+    static void soundOn() {
+        audioOff = false;
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build());
+        player.prepare();
+    }
 
     static void attach(Context c, ViewGroup b) {
         ctx = c; box = b;
+        SbSound.headphones = SbSound.onHeadphones(c);
+        if (!watching) { watching = true; ((AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).registerAudioDeviceCallback(outputs, ui); }
         clip = new FrameLayout(c); clip.setClipChildren(true);
         surface = new SurfaceView(c);
         clip.addView(surface, new FrameLayout.LayoutParams(0, 0));
@@ -88,7 +112,7 @@ public final class SbPlayer {
             .setUserAgent("StremioOrigin (Android; native)");
         // ON, not PREFER: the device's own decoders and the Dolby sound passed to a receiver come first, FFmpeg takes what
         // they can't (DTS, TrueHD)
-        DefaultRenderersFactory rf = new DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
+        DefaultRenderersFactory rf = SbSound.renderers(ctx).setEnableDecoderFallback(true)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         ExoPlayer p = new ExoPlayer.Builder(ctx, rf).setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(ctx, http))).build();
         p.setVideoSurfaceView(surface);
@@ -103,6 +127,9 @@ public final class SbPlayer {
                 // player does; the app sees "audio unsupported" and offers what it can (another track, another stream)
                 String all = String.valueOf(e.getMessage()) + " " + (e.getCause() != null ? e.getCause().toString() : "");
                 if (!audioOff && player != null && (all.contains("AudioRenderer") || e.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED || e.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)) {
+                    if (!SbSound.plain) {   // first as the simplest there is: stereo, decoded here
+                        Log.w(TAG, "player: the sound failed (" + e.getErrorCodeName() + "), tried again in stereo", e);
+                        SbSound.plain = true; soundOn(); refresh(); return; }
                     Log.w(TAG, "player: the sound can't be played here (" + e.getErrorCodeName() + "): the picture goes on without it");
                     audioOff = true; long pos = player.getCurrentPosition();
                     player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build());
@@ -123,6 +150,7 @@ public final class SbPlayer {
     public static void load(String url, double startSec) {
         ui.post(() -> {
             if (player == null) player = make();
+            SbSound.plain = false; SbSound.headphones = SbSound.onHeadphones(ctx);
             everReady = firstFrame = seeking = hasError = audioOff = false; vw = vh = 0; fps = 0; textSel = -1;
             clip.setVisibility(View.INVISIBLE); subs.setCues(new ArrayList<>());
             synchronized (SbPlayer.class) { err = ""; hdr = ""; audioList = ""; textList = ""; flags |= 7; }
@@ -181,6 +209,7 @@ public final class SbPlayer {
     // ---- the snapshot ----
     static final Runnable tick = new Runnable() { @Override public void run() { refresh(); ui.postDelayed(this, 50); } };
     static void refresh() {
+        if (hold) return;
         double st = 0, t = 0, dur = 0, buf = 0; boolean media = false; double audioBad = 0, audioCur = -1;
         if (player != null) {
             int s = player.getPlaybackState(); media = s != Player.STATE_IDLE;
@@ -218,6 +247,7 @@ public final class SbPlayer {
     }
     static String clean(String s) { return s == null ? "" : s.replace('\t', ' ').replace('\n', ' '); }
     static void tracksChanged(Tracks t) {
+        if (hold) return;
         StringBuilder a = new StringBuilder(), x = new StringBuilder(); audioMap.clear(); textMap.clear();
         int ga = 0, gx = 0; String h = "";
         for (Tracks.Group g : t.getGroups()) {

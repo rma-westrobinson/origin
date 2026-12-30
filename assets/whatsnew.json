@@ -1,10 +1,10 @@
 {
-  "version": "3.1.17",
+  "version": "3.1.18",
   "items": [
     {
       "icon": "p_spk",
-      "title": "DTS and TrueHD sound now play",
-      "text": "Origin decodes them itself, so the picture no longer plays without sound or on another track."
+      "title": "DTS sound, on headphones too",
+      "text": "Origin decodes DTS and TrueHD itself. Headphones get stereo, even if you connect them mid-film."
     },
     {
       "icon": "p_next",
