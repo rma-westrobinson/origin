@@ -23,7 +23,7 @@ public class SoundTest {
       DefaultRenderersFactory rf = new DefaultRenderersFactory(app) {
         @Override protected AudioSink buildAudioSink(Context c, boolean fl, boolean pp) { return new DefaultAudioSink.Builder(c).setAudioProcessors(new AudioProcessor[] { tee }).build(); } }
         .setEnableDecoderFallback(true).setExtensionRendererMode(mode);
-      p[0] = new ExoPlayer.Builder(app, rf).setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(test))).build();
+      p[0] = new ExoPlayer.Builder(app, rf).setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(app))).build();
       p[0].addAnalyticsListener(new AnalyticsListener() {
         @Override public void onAudioDecoderInitialized(EventTime t, String n, long a, long b) { r.dec = n; }
         @Override public void onPlayerError(EventTime t, PlaybackException e) { r.err = e.getErrorCodeName() + " " + e.getCause(); } });
